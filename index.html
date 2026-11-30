@@ -764,8 +764,15 @@ html.m-nino .vNino,html.m-smn .vSmn,html.m-calc .vCalc{display:revert!important}
 .pModo button[aria-checked="true"]{background:var(--degrade);color:#fff;box-shadow:0 2px 8px rgba(80,89,188,.28)}
 .pModo button:focus-visible{outline:3px solid var(--acento);outline-offset:2px}
 /* avisos a la vista (30/11/2026): renglón a lo ancho debajo de tu localidad; lleno mientras no estás anotado, de borde cuando ya lo estás */
-.pAv{grid-column:1/-1;font:inherit;font-size:.88rem;font-weight:800;min-height:44px;padding:6px 12px;border:1.5px solid transparent;border-radius:14px;background:var(--degrade);color:#fff;cursor:pointer;line-height:1.15;box-shadow:0 2px 8px rgba(80,89,188,.28)}
-.pAv.pAvSi{background:var(--card);color:var(--acento);border-color:var(--borde-boton);box-shadow:none;font-size:.82rem;min-height:40px}
+/* avisos a la vista (30/11/2026): al costado de tu localidad, debajo de "Cambiar" (los dos más bajos, sin el cuadradito del ícono), para no sumar alto.
+   Lleno mientras no estás anotado; de borde cuando ya lo estás */
+.pLocLado{flex:none;width:84px;display:flex;flex-direction:column;gap:6px}
+.pLocLado>.pT.pCambiar{width:auto;flex:1 1 0;min-height:0;flex-direction:row;gap:4px;padding:4px}
+.pLocLado>.pT.pCambiar .pIc{width:auto;height:auto;background:none;box-shadow:none;border-radius:0;color:var(--acento)}
+.pLocLado>.pT.pCambiar .pIc svg{width:16px;height:16px}
+.pLocLado>.pT.pCambiar::before{display:none}
+.pAv{flex:1 1 0;display:flex;align-items:center;justify-content:center;gap:3px;font:inherit;font-size:.76rem;font-weight:800;padding:4px;border:1.5px solid transparent;border-radius:14px;background:var(--degrade);color:#fff;cursor:pointer;line-height:1.1;box-shadow:0 2px 8px rgba(80,89,188,.28)}
+.pAv.pAvSi{background:var(--card);color:var(--acento);border-color:var(--borde-boton);box-shadow:none}
 .pAv:focus-visible{outline:3px solid var(--acento);outline-offset:2px}
 .pLocFila>.pT.pLoc{flex:1 1 auto;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;row-gap:3px;align-items:center}
 .pLocFila .pLoc .pIc{grid-row:1/span 2}
@@ -2903,18 +2910,21 @@ function pLoc(){
     if(a>=0&&mm&&mm[a]!=null){const v=Math.round(Number(mm[a])),cd=src.cod&&src.cod[r]&&src.cod[r][a]!=null?Number(src.cod[r][a]):null;
       dato=(man?'Mañana: ':'')+'<span aria-hidden="true">'+icoDia(v,cd)[0]+'</span> '+(v>=1?nf(v)+'\u00a0mm':'Sin lluvia')+(man?'':'<span class="pSr"> hoy</span>')}}catch(e){}
   const niv=k.c&&k.c!=='gris'?'<span class="pLocNiv"><i style="background:var(--'+cMapa(k.c)+')"></i>'+(PLOC_NIV[k.c]||ETQ[k.c])+'</span>':'';
-  // Dos botones (13/11/2026, pedido de Mariano): el recuadro grande lleva a la tarjeta de tu localidad; "Cambiar", al lado, abre la lista
-  // (o la ventana con los avisos y "Elegir otra localidad", si se pueden pedir avisos).
+  // Dos botones (13/11/2026, pedido de Mariano): el recuadro grande lleva a la tarjeta de tu localidad; "Cambiar", al lado, abre la lista.
+  // Con avisos (30/11/2026, Mariano: que se vea pero que no sume alto): "Cambiar" y "🔔 Avisarme" van uno arriba del otro, al costado (pAvBtn).
+  const av=pAvBtn(i);
   return '<div class="pLocFila"><button type="button" class="pT pLoc'+(pFuera(k.c)?' c-'+k.c:'')+'" data-ploc="'+i+'" data-pver>'+pIco('loc')+'<span class="pLocTx"><span class="pN">Tu localidad<span class="pSr">: ver su tarjeta</span></span><b class="pLocNom">'+esc(GEO.mun[i][0])+'</b></span>'
     +'<span class="pLocDer">'+niv+'<span class="pD">'+dato+'</span></span></button>'
-    +'<button type="button" class="pT pCambiar" data-ploc="'+i+'" data-pcambiar>'+pIco('camb')+'<span class="pN">Cambiar<span class="pSr"> tu localidad</span></span></button></div>'+pAvBtn(i);
+    +(av?'<span class="pLocLado">':'')
+    +'<button type="button" class="pT pCambiar" data-ploc="'+i+'" data-pcambiar>'+pIco('camb')+'<span class="pN">Cambiar<span class="pSr"> tu localidad</span></span></button>'
+    +(av?av+'</span>':'')+'</div>';
 }
-// Avisos a la vista (30/11/2026, pedido de Mariano: estaban escondidos detrás de "Cambiar"): renglón propio debajo de tu localidad,
+// Avisos a la vista (30/11/2026, pedido de Mariano: estaban escondidos detrás de "Cambiar"): botón debajo de "Cambiar",
 // solo donde se pueden pedir (celular, fuera del portal, navegador con avisos). Abre la ventana de tu localidad con el bloque de avisos.
 function pAvBtn(i){
   const dl=$('dLoc');if(!avPuede()||!dl||typeof dl.showModal!=='function')return '';
-  const e=avEstado(),tx=e?(e.m===i?'Avisos activados':'Avisos para '+esc(GEO.mun[e.m][0])):'Avisarme de alertas del SMN';
-  return '<button type="button" class="pAv'+(e?' pAvSi':'')+'" data-ploc="'+i+'" data-pav><span aria-hidden="true">🔔</span> '+tx+'</button>';
+  const e=avEstado(),tx=e?(e.m===i?'Avisos<span class="pSr"> activados</span> ✓':'Avisos<span class="pSr"> para '+esc(GEO.mun[e.m][0])+'</span>'):'Avisarme<span class="pSr"> de alertas del SMN</span>';
+  return '<button type="button" class="pAv'+(e?' pAvSi':'')+'" data-ploc="'+i+'" data-pav><span aria-hidden="true">🔔</span><span>'+tx+'</span></button>';
 }
 function pOtros(){const o=OTROS.paraguay,r=resumenRio('paraguay',o.nivel),ok=r&&r.atraso<4;let c='';try{c=riesgoParaguay().c}catch(e){}
   return pT('#t-otros','rio','Paraguay y Bermejo',ok?nf(r.h,2)+'\u00a0m'+pFlecha(r.d3):pEspera(),c,'pAgua')}
