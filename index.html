@@ -763,6 +763,10 @@ html.m-nino .vNino,html.m-smn .vSmn,html.m-calc .vCalc{display:revert!important}
 .pModo button{font:inherit;font-size:.82rem;font-weight:800;min-height:40px;padding:4px 8px;border:0;border-radius:11px;background:transparent;color:var(--acento);cursor:pointer;line-height:1.15}
 .pModo button[aria-checked="true"]{background:var(--degrade);color:#fff;box-shadow:0 2px 8px rgba(80,89,188,.28)}
 .pModo button:focus-visible{outline:3px solid var(--acento);outline-offset:2px}
+/* avisos a la vista (30/11/2026): renglón a lo ancho debajo de tu localidad; lleno mientras no estás anotado, de borde cuando ya lo estás */
+.pAv{grid-column:1/-1;font:inherit;font-size:.88rem;font-weight:800;min-height:44px;padding:6px 12px;border:1.5px solid transparent;border-radius:14px;background:var(--degrade);color:#fff;cursor:pointer;line-height:1.15;box-shadow:0 2px 8px rgba(80,89,188,.28)}
+.pAv.pAvSi{background:var(--card);color:var(--acento);border-color:var(--borde-boton);box-shadow:none;font-size:.82rem;min-height:40px}
+.pAv:focus-visible{outline:3px solid var(--acento);outline-offset:2px}
 .pLocFila>.pT.pLoc{flex:1 1 auto;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;row-gap:3px;align-items:center}
 .pLocFila .pLoc .pIc{grid-row:1/span 2}
 .pLocFila .pLocDer{grid-column:2;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;column-gap:12px;row-gap:2px;text-align:left}
@@ -2903,7 +2907,14 @@ function pLoc(){
   // (o la ventana con los avisos y "Elegir otra localidad", si se pueden pedir avisos).
   return '<div class="pLocFila"><button type="button" class="pT pLoc'+(pFuera(k.c)?' c-'+k.c:'')+'" data-ploc="'+i+'" data-pver>'+pIco('loc')+'<span class="pLocTx"><span class="pN">Tu localidad<span class="pSr">: ver su tarjeta</span></span><b class="pLocNom">'+esc(GEO.mun[i][0])+'</b></span>'
     +'<span class="pLocDer">'+niv+'<span class="pD">'+dato+'</span></span></button>'
-    +'<button type="button" class="pT pCambiar" data-ploc="'+i+'" data-pcambiar>'+pIco('camb')+'<span class="pN">Cambiar<span class="pSr"> tu localidad</span></span></button></div>';
+    +'<button type="button" class="pT pCambiar" data-ploc="'+i+'" data-pcambiar>'+pIco('camb')+'<span class="pN">Cambiar<span class="pSr"> tu localidad</span></span></button></div>'+pAvBtn(i);
+}
+// Avisos a la vista (30/11/2026, pedido de Mariano: estaban escondidos detrás de "Cambiar"): renglón propio debajo de tu localidad,
+// solo donde se pueden pedir (celular, fuera del portal, navegador con avisos). Abre la ventana de tu localidad con el bloque de avisos.
+function pAvBtn(i){
+  const dl=$('dLoc');if(!avPuede()||!dl||typeof dl.showModal!=='function')return '';
+  const e=avEstado(),tx=e?(e.m===i?'Avisos activados':'Avisos para '+esc(GEO.mun[e.m][0])):'Avisarme de alertas del SMN';
+  return '<button type="button" class="pAv'+(e?' pAvSi':'')+'" data-ploc="'+i+'" data-pav><span aria-hidden="true">🔔</span> '+tx+'</button>';
 }
 function pOtros(){const o=OTROS.paraguay,r=resumenRio('paraguay',o.nivel),ok=r&&r.atraso<4;let c='';try{c=riesgoParaguay().c}catch(e){}
   return pT('#t-otros','rio','Paraguay y Bermejo',ok?nf(r.h,2)+'\u00a0m'+pFlecha(r.d3):pEspera(),c,'pAgua')}
@@ -2948,8 +2959,8 @@ function pintarPortada(){
       const b=e.target.closest&&e.target.closest('[data-ploc]');if(!b)return;const i=+b.dataset.ploc;
       // tu localidad → directo a su tarjeta (13/11/2026, pedido de Mariano: la tarjeta, no el mapa), como al tocar un aviso
       if(b.hasAttribute('data-pver')){elegir(i,true);marcarSalto();verSec($('mInfo')||$('t-mapa'));return}
-      // "Cambiar": con avisos, la ventana completa (avisos y "Elegir otra localidad"); sin avisos, directo a la lista
-      const lista=b.hasAttribute('data-pelegir')||(b.hasAttribute('data-pcambiar')&&!avPuede());
+      // "Cambiar": directo a la lista (30/11/2026); "🔔 Avisarme" (data-pav): la ventana completa, con los avisos
+      const lista=b.hasAttribute('data-pelegir')||b.hasAttribute('data-pcambiar');
       if(!abrirLoc(i,lista)){elegir(i,true);marcarSalto();verSec($('t-mapa'))}})}
 }
 // Tu localidad (4/11/2026): al tocar su recuadro se abre una ventana con "Ver en el mapa" (lo de antes) y una lista con buscador para cambiarla.

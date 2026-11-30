@@ -2,6 +2,10 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
+## Sin publicar (avisos a la vista en la portada, `[skip netlify]`)
+
+- **"🔔 Avisarme de alertas del SMN" a la vista en la portada del celular** (30/11, pedido de Mariano: el botón de avisos estaba escondido detrás de "Cambiar"). Debajo del recuadro de tu localidad va un renglón a lo ancho (`pAvBtn`, `.pAv`, `data-pav`) que abre la ventana de tu localidad con el bloque de avisos. Lleno mientras no estás anotado; cuando ya lo estás, de borde y dice "🔔 Avisos activados" (o "Avisos para X" si son de otra localidad). Solo donde se pueden pedir avisos (`avPuede`: celular, fuera del portal, navegador con avisos). "Cambiar" ahora abre siempre la lista directo. Huella nueva del código (CSP): `sha256-OZU2myB7a0+fyeb5SYX797dWMO71ts2Nx6ZpCltbteM=`. 109 pruebas. Probado en la nube a 390 px con los datos del 30/11.
+
 ## Sin publicar (dos equipos puente, solo el script y el programa de Windows, `[skip netlify]`)
 
 - **Dos equipos puente** (27/11, acordado por Mariano con el Centro de Monitoreo). El nivel por municipio lo traen dos equipos que se turnan: la Raspberry a los :40 de las horas pares y un equipo de Windows a los :40 de las impares. Cada uno tiene su clave (`PUENTES`: propiedades `CLAVE_PUENTE` y `CLAVE_PUENTE_2`; `claveDePuente`), y el script anota la hora de cada uno (`puentesVistos`). Si un equipo pasa más de 5 horas sin mandar (`PUENTE_FALTA_H`), llega un correo a la cuenta dueña del script, y otro cuando vuelve (`avisarPuentes`, `decidirPuentes`, `puentesAvisados`). `herramientas/puente-oficial.ps1` acepta `-Conf` con la ruta de su `puente.json` (deja el `puente.log` al lado). 109 pruebas. **Hay que pegar el script y hacer una versión nueva de la implementación web** (cambia `recibirOficial`, que usa `doPost`), cambiar el cron de la Raspberry a `40 */2 * * *` e instalar el equipo de Windows (README, "Puente del nivel por municipio").
