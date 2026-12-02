@@ -144,6 +144,7 @@ function controlAjuste(caps, previo) {
   var alineadas = 0, corridas = 0;
   caps.forEach(function (c) {
     if (!c || c.desde.getTime() % 3600000) return;          // solo comienzos en hora justa
+    if (SEGUIDAS[c.ev]) return;                             // las de temperaturas extremas empiezan a la hora en que se emiten
     var h = (c.desde.getUTCHours() + 21) % 24;              // hora argentina
     if (h % 6 === 0) alineadas++; else if (h % 6 === 3) corridas++;
   });
@@ -219,9 +220,14 @@ function armar(caps, hoy, ahora) {
   };
 }
 
+// Enlaces de las alertas del canal. Desde el 2/12/2026 también las de temperaturas extremas (carpeta oladecalor, en www3): se piden
+// por ssl.smn.gob.ar, que sirve los mismos archivos y es el servidor que ya se lee. Los avisos a muy corto plazo no se usan.
 function enlacesDelCanal(texto) {
-  var vistos = {}, out = [], re = /https?:\/\/ssl\.smn\.gob\.ar\/feeds\/CAP\/xml_generados\/[^"'<>\s)\]]+\.xml/g, m;
-  while ((m = re.exec(texto))) if (!vistos[m[0]]) { vistos[m[0]] = 1; out.push(m[0]); }
+  var vistos = {}, out = [], re = /https?:\/\/(?:ssl|www3)\.smn\.gob\.ar\/feeds\/CAP\/((?:xml_generados|oladecalor)\/[^"'<>\s)\]]+\.xml)/g, m;
+  while ((m = re.exec(texto))) {
+    var u = 'https://ssl.smn.gob.ar/feeds/CAP/' + m[1];
+    if (!vistos[u]) { vistos[u] = 1; out.push(u); }
+  }
   return out;
 }
 
@@ -663,6 +669,9 @@ var EV_ICO = { 41: '⛈️', 37: '🌧️', 42: '❄️', 39: '💨', 47: '💨'
 var COLOR_AVISO = { 3: 'amarilla', 4: 'naranja', 5: 'roja' };
 var CIRCULO = { 3: '🟡', 4: '🟠', 5: '🔴' };
 var SUFIJOS = ['', 'a'];
+// Temperaturas extremas (calor, frío): el SMN las renueva cada día y cada informe vale hasta el día siguiente. Si el día anterior ya se avisó
+// esa alerta en ese municipio con el mismo nivel o más, es la misma ola: no se vuelve a avisar (sí si sube de nivel).
+var SEGUIDAS = { 101: 1, 102: 1 };
 
 function temaAviso(m, amarilla) { return 'm' + m + (amarilla ? 'a' : ''); }
 function temaValido(t) { return typeof t === 'string' && /^m([0-9]|[1-6][0-9])a?$/.test(t); }
@@ -695,6 +704,7 @@ function decidirAvisos(alertas, hoy, hora, estado) {
     var a = act[k];
     if (primera) { base[k] = a.nivel; return; }
     if (a.nivel <= (base[k] || 0) || (noche && !a.urgente)) return;
+    if (SEGUIDAS[a.ev] && a.nivel <= (base[a.m + '|' + sumarDias(a.dia, -1) + '|' + a.ev] || 0)) { base[k] = a.nivel; return; }   // sigue la misma ola
     SUFIJOS.forEach(function (s) {
       if (a.nivel < 4 && s !== 'a') return;   // amarilla: solo a quienes la pidieron
       ((porMun[a.m] = porMun[a.m] || {})[s] = porMun[a.m][s] || []).push(k);

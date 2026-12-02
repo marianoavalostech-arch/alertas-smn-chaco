@@ -1062,6 +1062,27 @@ prueba('script: la corrección de 3 horas del canal del SMN se decide sola', () 
   assert.strictEqual(armar([xml('15:00:00', '20:59:59'), xml('21:00:00', '23:59:59'), xml('09:00:00', '14:59:59')], 0).ajuste.horas, 3);
 });
 
+prueba('script: alertas por calor del SMN (temperaturas extremas, carpeta oladecalor)', () => {
+  // El canal general trae las de calor en otra carpeta y en www3: se toman, se piden por ssl y no se repiten. Las de muy corto plazo no.
+  const canal = '<link>https://ssl.smn.gob.ar/feeds/CAP/xml_generados/1_cap_es.xml</link><link>https://www3.smn.gob.ar/feeds/CAP/oladecalor/87532_cap_es.xml</link>' +
+    '<a href="https://ssl.smn.gob.ar/feeds/CAP/oladecalor/87532_cap_es.xml"></a><link>https://ssl.smn.gob.ar/feeds/CAP/avisocortoplazo/9_cap_es.xml</link><link>https://otro.sitio/feeds/CAP/oladecalor/x.xml</link>';
+  assert.deepStrictEqual(Array.from(gs.enlacesDelCanal(canal)), ['https://ssl.smn.gob.ar/feeds/CAP/xml_generados/1_cap_es.xml', 'https://ssl.smn.gob.ar/feeds/CAP/oladecalor/87532_cap_es.xml']);
+  // Como vino el 30/11/2026: sin onset (vale la hora de emisión), vence al día siguiente, zona chica alrededor de una ciudad.
+  const calor = (sent, expires, sev) => '<cap:alert xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2"><cap:sent>' + sent + '</cap:sent><cap:status>Actual</cap:status><cap:msgType>Alert</cap:msgType><cap:info>' +
+    '<cap:event>TEMPERATURAS EXTREMAS CALOR - ALERTA AMARILLA</cap:event><cap:severity>' + (sev || 'Moderate') + '</cap:severity><cap:expires>' + expires + '</cap:expires><cap:description>---</cap:description>' +
+    '<cap:area><cap:areaDesc>Resistencia y alrededores</cap:areaDesc><cap:polygon>-27,-59.5 -28,-59.5 -28,-58.5 -27,-58.5 -27,-59.5</cap:polygon></cap:area></cap:info></cap:alert>';
+  const c = gs.leerCap(calor('2026-11-30T20:50:00-03:00', '2026-12-01T20:50:00-03:00'));
+  assert.strictEqual(c.ev, 101); assert.strictEqual(c.nivel, 3);
+  const j = JSON.parse(JSON.stringify(gs.armar([c], '2026-11-30', new Date('2026-11-30T22:00:00Z'))));
+  const res = j.alertas[gs.MUNICIPIOS.indexOf('Resistencia')];
+  // 20:50 rotulado -03:00 es 17:50 (la hora que muestra la página del SMN): hoy tarde y noche, mañana hasta la tarde.
+  assert.deepStrictEqual(res, [['2026-11-30', 101, 0, 0, 3, 3, 0], ['2026-12-01', 101, 3, 3, 3, 0, 0]]);
+  assert.deepStrictEqual(j.alertas[gs.MUNICIPIOS.indexOf('Taco Pozo')], [], 'solo los municipios dentro de la zona');
+  // No cuentan para decidir la corrección de 3 horas, aunque se emitan en hora justa.
+  const x = calor('2026-12-01T18:00:00-03:00', '2026-12-02T18:00:00-03:00');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(gs.armarConAjuste([x, x, x], '2026-12-01', new Date('2026-12-01T22:00:00Z'), 3).ajuste)), { alineadas: 0, corridas: 0, horas: 3 });
+});
+
 prueba('sitio y script: lo que está escrito dos veces coincide', () => {
   // Lectura del río
   const crudo = [{ timestart: '2026-10-06T03:00:00.000Z', valor: 4.5 }, { timestart: '2026-10-05T15:00:00.000Z', valor: 4.4 },
@@ -1344,6 +1365,33 @@ prueba('avisos al celular: qué se avisa, a quién y cuándo (nueva, sube de niv
   assert.strictEqual(temas(r.d), '30:m30 30:m30a');
   // los días que pasaron se olvidan
   r = avisar({}, 10, { '1|2026-11-04|41': 4, '1|2026-11-05|41': 4 }); assert.deepStrictEqual(r.e, { '1|2026-11-05|41': 4 });
+});
+
+prueba('avisos al celular: una ola de calor se avisa una vez por nivel, no cada día', () => {
+  const d1 = '2026-12-01', d2 = '2026-12-02', d3 = '2026-12-03', d4 = '2026-12-04';
+  const temas = d => d.mensajes.map(x => x.m + ':' + x.temas.join('+')).sort().join(' ');
+  const avisar = (hoy, al, hora, est) => { const d = gs.decidirAvisos(al, hoy, hora, est); const e = gs.aplicarMarcas(d.estado, d.mensajes, d.mensajes.map(() => true)); return { d, e: JSON.parse(JSON.stringify(e)) }; };
+  // Cada informe vale desde la tarde (~18 h) hasta la tarde siguiente.
+  const inf = (a, b, n) => ({ 5: [[a, 101, 0, 0, n, n, 0], [b, 101, n, n, n, 0, 0]] });
+  // día 1 a la tarde: amarilla nueva, solo a quienes pidieron amarillas (una vez, con hoy y mañana)
+  let r = avisar(d1, inf(d1, d2, 3), 19, {}); assert.strictEqual(temas(r.d), '5:m5a');
+  assert.strictEqual(r.d.mensajes[0].items.length, 2);
+  // pasada la medianoche y en la mañana del día 2: nada
+  r = avisar(d2, { 5: [[d2, 101, 3, 3, 3, 0, 0]] }, 0, r.e); assert.strictEqual(r.d.mensajes.length, 0);
+  // día 2 a la tarde, informe nuevo igual: sigue la misma ola, nada (y queda marcado para el día 3)
+  r = avisar(d2, inf(d2, d3, 3), 19, r.e); assert.strictEqual(r.d.mensajes.length, 0, 'no avisa cada día');
+  assert.strictEqual(r.e['5|2026-12-03|101'], 3);
+  r = avisar(d3, { 5: [[d3, 101, 3, 3, 3, 0, 0]] }, 1, r.e); assert.strictEqual(r.d.mensajes.length, 0, 'ni después de medianoche');
+  // día 3 a la tarde: sube a naranja, a todos
+  r = avisar(d3, inf(d3, d4, 4), 19, r.e); assert.strictEqual(temas(r.d), '5:m5+m5a');
+  // día 4: baja a amarilla, nada
+  r = avisar(d4, inf(d4, '2026-12-05', 3), 19, r.e); assert.strictEqual(r.d.mensajes.length, 0);
+  // después de un día sin alerta, vuelve: es otra ola y se avisa
+  r = avisar('2026-12-06', {}, 19, r.e);
+  r = avisar('2026-12-07', inf('2026-12-07', '2026-12-08', 3), 19, r.e); assert.strictEqual(temas(r.d), '5:m5a');
+  // las tormentas siguen como siempre: otro día, otro aviso
+  r = avisar(d1, { 6: [[d1, 41, 0, 0, 4, 0, 0]] }, 10, {}); r = avisar(d2, { 6: [[d2, 41, 0, 0, 4, 0, 0]] }, 10, r.e);
+  assert.strictEqual(temas(r.d), '6:m6+m6a');
 });
 
 prueba('avisos al celular: si Firebase falla no se marca, y se reintenta en la hora siguiente', () => {

@@ -2,6 +2,10 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
+## Sin publicar (alertas por calor del SMN, solo el script, `[skip netlify]`)
+
+- **Alertas por calor del SMN** (2/12, pedido de Mariano). El canal del SMN ya traía las alertas por temperaturas extremas, pero en otra carpeta (`oladecalor`, en `www3`) y el script solo tomaba la de tormentas, lluvia y viento: nunca se vieron. Ahora `enlacesDelCanal` las toma (pedidas por `ssl.smn.gob.ar`) y el sitio las muestra como calor extremo, sin cambios en la página. No cuentan para el control de la corrección de 3 horas. Avisos al celular como las demás (decisión de Mariano), pero una ola de calor avisa una vez por nivel y no cada día (`SEGUIDAS` en `decidirAvisos`). 111 pruebas. **Hay que pegar el script** (no cambia `doGet` ni `doPost`: no hace falta versión nueva de la implementación web).
+
 ## Sin publicar (avisos a la vista en la portada, `[skip netlify]`)
 
 - **"🔔 Avisarme de alertas del SMN" a la vista en la portada del celular** (30/11, pedido de Mariano: el botón de avisos estaba escondido detrás de "Cambiar"). Al costado del recuadro de tu localidad, debajo de "Cambiar", va el botón "🔔 Avisarme" (`pAvBtn`, `.pAv`, `data-pav`, columna `.pLocLado`; los dos más bajos y sin el cuadradito del ícono, para no sumar alto: pedido de Mariano). Abre la ventana de tu localidad con el bloque de avisos. Lleno mientras no estás anotado; cuando ya lo estás, de borde y dice "🔔 Avisos ✓". Solo donde se pueden pedir avisos (`avPuede`: celular, fuera del portal, navegador con avisos). "Cambiar" ahora abre siempre la lista directo. Huella nueva del código (CSP): `sha256-rV72rFMwfKoAtMKsGfAp7ttsUp1R0W2cgLy3jVdZefY=`. 109 pruebas. Probado en la nube a 390 y 360 px con los datos del 30/11 (la fila de tu localidad mide lo mismo que antes).
