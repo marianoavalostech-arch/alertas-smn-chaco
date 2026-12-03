@@ -5,7 +5,7 @@
 // Si el script no responde, responde algo roto o una copia más vieja que la anterior, queda la anterior.
 // Uso: node robot/servidor.js anterior.json servidor.json
 const fs = require('fs'), path = require('path');
-const { revisar, comparar, viejas, nuevas } = require('./revisar.js');   // saca los valores imposibles y mira los cambios bruscos antes de guardar
+const { revisar, comparar, viejas, nuevas, VIEJA_H } = require('./revisar.js');   // saca los valores imposibles y mira los cambios bruscos antes de guardar
 
 // La dirección del script sale de la página, para no tenerla escrita en dos lugares.
 function urlScript() {
@@ -82,9 +82,9 @@ if (require.main === module) (async () => {
     console.log('Atención: cambios bruscos para mirar (pueden ser reales o un error de la fuente): ' + r.salida.revision.cambios.detalle.join('; ') + '.');
     if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'brusco=si\n');
   }
-  // Fuentes sin renovar hace más de 48 horas: si aparece una nueva en la lista, también llega el correo de GitHub.
+  // Fuentes sin renovar hace más de 24 horas: si aparece una nueva en la lista, también llega el correo de GitHub.
   if (r.sinRenovar && r.sinRenovar.length) {
-    console.log('Atención: fuentes sin una lectura buena hace más de 48 horas: ' + r.salida.revision.viejas.detalle.join('; ') + '. La página muestra la última lectura con su fecha.');
+    console.log('Atención: fuentes sin una lectura buena hace más de ' + VIEJA_H + ' horas: ' + r.salida.revision.viejas.detalle.join('; ') + '. La página muestra la última lectura con su fecha.');
     if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'vieja=si\n');
   }
   if (atrasada(r.salida, new Date())) {

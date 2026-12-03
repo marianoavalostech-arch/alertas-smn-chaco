@@ -2,15 +2,21 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
-## Sin publicar (alertas por calor del SMN, solo el script, `[skip netlify]`)
+## Sin publicar (correos: SMN a las 6 horas y fuentes a las 24 horas cualquier día, `[skip netlify]`)
+
+- **Correo si el SMN no se lee** (3/12, pedido de Mariano al revisar los plazos de los correos: si el canal del SMN fallaba o venía vacío, nadie avisaba; el mapa del SMN quedaba gris a las 3 horas y nada más). `avisarSmn` y `decidirSmn` en el script: a la cuenta dueña del script cuando pasan más de 6 horas sin una lectura buena (`SMN_AVISO_H`; buena = el canal respondió y trajo alertas del país), una sola vez, y otro cuando vuelve. Guarda la hora de la última lectura buena en la propiedad `smnBueno` y lo avisado en `avisoSmn`. No pide nada más al SMN: usa la lectura de cada hora. **Hay que pegar el script** (no cambia `doGet` ni `doPost`: no hace falta versión nueva de la implementación web).
+- **Fuentes sin renovar: 24 horas, cualquier día** (3/12, decisión de Mariano: 48 horas en días hábiles era mucho para los ríos; una fuente caída un viernes avisaba recién el lunes a las 11, más de 3 días sin el Paraná). `VIEJA_H` pasa de 48 a 24 y se saca el horario de oficina (`habil`, `HORA_AVISO`). El control mira si la lectura anduvo, no si hay informe nuevo: los fines de semana no dan falsas alarmas. Solo el robot (`robot/revisar.js`, `robot/servidor.js`, `lluvia.yml`); no toca la página ni el script.
+- 112 pruebas.
+
+## Publicado el 2/12 (alertas por calor del SMN, solo el script; script pegado con la Versión 11)
 
 - **Alertas por calor del SMN** (2/12, pedido de Mariano). El canal del SMN ya traía las alertas por temperaturas extremas, pero en otra carpeta (`oladecalor`, en `www3`) y el script solo tomaba la de tormentas, lluvia y viento: nunca se vieron. Ahora `enlacesDelCanal` las toma (pedidas por `ssl.smn.gob.ar`) y el sitio las muestra como calor extremo, sin cambios en la página. No cuentan para el control de la corrección de 3 horas. Avisos al celular como las demás (decisión de Mariano), pero una ola de calor avisa una vez por nivel y no cada día (`SEGUIDAS` en `decidirAvisos`). 111 pruebas. **Hay que pegar el script** (no cambia `doGet` ni `doPost`: no hace falta versión nueva de la implementación web).
 
-## Sin publicar (avisos a la vista en la portada, `[skip netlify]`)
+## Publicado el 2/12 (avisos a la vista en la portada, `740c56f` y `4da94bf`, con `d0bb85b`)
 
 - **"🔔 Avisarme de alertas del SMN" a la vista en la portada del celular** (30/11, pedido de Mariano: el botón de avisos estaba escondido detrás de "Cambiar"). Al costado del recuadro de tu localidad, debajo de "Cambiar", va el botón "🔔 Avisarme" (`pAvBtn`, `.pAv`, `data-pav`, columna `.pLocLado`; los dos más bajos y sin el cuadradito del ícono, para no sumar alto: pedido de Mariano). Abre la ventana de tu localidad con el bloque de avisos. Lleno mientras no estás anotado; cuando ya lo estás, de borde y dice "🔔 Avisos ✓". Solo donde se pueden pedir avisos (`avPuede`: celular, fuera del portal, navegador con avisos). "Cambiar" ahora abre siempre la lista directo. Huella nueva del código (CSP): `sha256-rV72rFMwfKoAtMKsGfAp7ttsUp1R0W2cgLy3jVdZefY=`. 109 pruebas. Probado en la nube a 390 y 360 px con los datos del 30/11 (la fila de tu localidad mide lo mismo que antes).
 
-## Sin publicar (dos equipos puente, solo el script y el programa de Windows, `[skip netlify]`)
+## En GitHub el 30/11 (dos equipos puente, solo el script y el programa de Windows, `da8c33b`; script pegado el 2/12 con la Versión 11)
 
 - **Dos equipos puente** (27/11, acordado por Mariano con el Centro de Monitoreo). El nivel por municipio lo traen dos equipos que se turnan: la Raspberry a los :40 de las horas pares y un equipo de Windows a los :40 de las impares. Cada uno tiene su clave (`PUENTES`: propiedades `CLAVE_PUENTE` y `CLAVE_PUENTE_2`; `claveDePuente`), y el script anota la hora de cada uno (`puentesVistos`). Si un equipo pasa más de 5 horas sin mandar (`PUENTE_FALTA_H`), llega un correo a la cuenta dueña del script, y otro cuando vuelve (`avisarPuentes`, `decidirPuentes`, `puentesAvisados`). `herramientas/puente-oficial.ps1` acepta `-Conf` con la ruta de su `puente.json` (deja el `puente.log` al lado). 109 pruebas. **Hay que pegar el script y hacer una versión nueva de la implementación web** (cambia `recibirOficial`, que usa `doPost`), cambiar el cron de la Raspberry a `40 */2 * * *` e instalar el equipo de Windows (README, "Puente del nivel por municipio").
 

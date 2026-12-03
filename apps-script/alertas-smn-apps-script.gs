@@ -43,6 +43,7 @@ var REINTENTO_MIN = 10;             // minutos para volver a leer el canal cuand
 var PUENTE_H = 3;                   // horas que vale una lectura del nivel por municipio que llega por el puente (ver recibirOficial)
 var HORAS_MONITOREO = 12;           // horas sin una lectura buena de una fuente del Centro de Monitoreo para avisarle a su equipo técnico
 var PUENTES = { CLAVE_PUENTE: 'la Raspberry', CLAVE_PUENTE_2: 'el equipo de Windows' };   // equipos puente y su clave (27/11/2026: se turnan, la Raspberry en las horas pares y el de Windows en las impares)
+var SMN_AVISO_H = 6;                // horas sin una lectura buena del canal del SMN para avisar por correo a Mariano (3/12/2026)
 var PUENTE_FALTA_H = 5;              // horas sin noticias de un equipo puente para avisar por correo (cada uno manda cada 2 horas: dos turnos perdidos)
 // Fuentes del Centro de Monitoreo que se avisan a su equipo técnico (24/11/2026), con el nombre que va en el correo.
 var FUENTES_MONITOREO = { oficial: 'Nivel de alerta por municipio', puertos: 'Altura de los ríos por hora en los puertos', localidades: 'Localidades con alerta', pluvio: 'Lluvia de los pluviómetros' };
@@ -586,6 +587,41 @@ function decidirAviso(t, ahora, avisado) {
   return viejo && !avisado ? 'avisar' : !viejo && avisado ? 'limpiar' : '';
 }
 
+// Correo a Mariano si el canal del SMN pasa SMN_AVISO_H horas sin una lectura buena (3/12/2026: hasta entonces nadie avisaba;
+// el mapa del SMN quedaba gris a las 3 horas y nada más). Lectura buena = el canal respondió y trajo alertas del país (sin error,
+// sin canal vacío). No pide nada más al SMN: usa la lectura de cada hora. buena = si esta lectura fue buena; ultima = hora de la
+// última lectura buena (ISO, guardada en smnBueno); avisado = si ya se mandó el correo por esta caída.
+// Devuelve { que: 'avisar' | 'volvio' | '', ultima }. Sin ninguna lectura buena guardada no avisa (no hay con qué comparar).
+function decidirSmn(buena, ultima, ahora, avisado) {
+  if (buena) return { que: avisado ? 'volvio' : '', ultima: ahora.toISOString() };
+  var t = new Date(ultima);
+  if (!ultima || isNaN(t)) return { que: '', ultima: ultima || '' };
+  return { que: ahora - t > SMN_AVISO_H * 3600000 && !avisado ? 'avisar' : '', ultima: ultima };
+}
+function avisarSmn(r, ahora) {
+  var p = PropertiesService.getScriptProperties(), avisado = p.getProperty('avisoSmn') === '1';
+  var buena = !r.falla && !r.vacio && r.datos && r.datos.leidas > 0;
+  var d = decidirSmn(buena, p.getProperty('smnBueno') || '', ahora, avisado);
+  if (d.ultima !== (p.getProperty('smnBueno') || '')) p.setProperty('smnBueno', d.ultima);
+  var hora = d.ultima ? Utilities.formatDate(new Date(d.ultima), TZ, 'd/M HH:mm') + ' h' : 'sin dato';
+  if (d.que === 'avisar') {
+    var por = r.falla ? 'el canal no respondió bien (' + (r.falla.message || r.falla) + ')' : 'el canal vino sin ninguna alerta para todo el país';
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Ríos y Clima del Chaco: el SMN no se lee hace más de ' + SMN_AVISO_H + ' horas',
+      'La última lectura buena del canal de alertas del SMN es del ' + hora + ' (hora argentina). En la lectura de ahora, ' + por + '.\n\n' +
+      'Qué pasa en el sitio: las alertas del SMN no están al día (el sitio muestra la hora de la última lectura, y con el canal vacío el mapa del SMN queda en gris) y no salen avisos al celular.\n' +
+      'Puede ser que de verdad no haya alertas en todo el país, pero es raro.\n\n' +
+      'Qué mirar: si smn.gob.ar/alertas anda desde el navegador (si tampoco anda, es del SMN) y, en el editor del script, Ejecuciones.\n\n' +
+      'Este correo se manda una sola vez. Cuando el SMN se vuelva a leer, llega otro.');
+    p.setProperty('avisoSmn', '1');
+  }
+  if (d.que === 'volvio') {
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Ríos y Clima del Chaco: el SMN se volvió a leer',
+      'El canal de alertas del SMN se volvió a leer bien (' + r.datos.leidas + ' alertas en el país). El sitio y los avisos al celular siguen como siempre.');
+    p.deleteProperty('avisoSmn');
+  }
+  return d.que || (buena ? 'bien' : 'sin lectura buena desde el ' + hora);
+}
+
 // Correo al equipo técnico del Centro de Monitoreo (24/11/2026, pedido de Mariano). Un correo por fuente: [CAÍDA] cuando pasa
 // HORAS_MONITOREO horas sin una lectura buena (o nunca se leyó y da error) y [RESTABLECIDA] cuando vuelve. Una fuente sin dirección
 // cargada (sin dato y sin error) no cuenta. d = datos de la copia (con t y errores de cada fuente); avisadas = { clave: última lectura
@@ -875,6 +911,7 @@ function actualizar() {
   try { console.log('Correo al Centro de Monitoreo: ' + avisarMonitoreo(r.datos.datos, ahora)); } catch (e) { console.warn('Correo al Centro de Monitoreo: ' + (e.message || e)); }   // nunca frena la renovación
   // Avisos al celular por alertas del SMN: solo con el canal recién leído (si falló, no se avisa con datos viejos).
   try { console.log('Equipos puente: ' + avisarPuentes(ahora)); } catch (e) { console.warn('Equipos puente: ' + (e.message || e)); }   // nunca frena la renovación
+  try { console.log('Correo del SMN: ' + avisarSmn(r, ahora)); } catch (e) { console.warn('Correo del SMN: ' + (e.message || e)); }   // nunca frena la renovación
   if (r.vacio) { try { console.warn('El canal del SMN vino vacío: quedan las alertas anteriores. ' + programarReintento()); } catch (e) { console.warn('Reintento: ' + (e.message || e)); } }
   if (!r.falla && !r.vacio) { try { console.log('Avisos al celular: ' + avisarAlertas(r.datos, ahora)); } catch (e) { console.warn('Avisos al celular: ' + (e.message || e)); } }   // nunca frena la renovación
   if (r.falla) throw r.falla;   // el fallo del canal queda en el registro de ejecuciones de Google
