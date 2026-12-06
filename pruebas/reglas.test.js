@@ -1062,6 +1062,26 @@ prueba('script: la corrección de 3 horas del canal del SMN se decide sola', () 
   assert.strictEqual(armar([xml('15:00:00', '20:59:59'), xml('21:00:00', '23:59:59'), xml('09:00:00', '14:59:59')], 0).ajuste.horas, 3);
 });
 
+prueba('script: varios canales públicos del SMN (general, alertas 2026 y calor)', () => {
+  const rss = (links) => '<?xml version="1.0"?><rss version="2.0"><channel><title>SMN</title><link>https://ssl.smn.gob.ar/feeds/CAP/oladecalor/rss_ola_calor_nuevo.xml</link>' +
+    links.map(l => '<item><link>' + l + '</link></item>').join('') + '</channel></rss>';
+  const a1 = 'https://ssl.smn.gob.ar/feeds/CAP/xml_generados/1_cap_es.xml', c1 = 'https://www3.smn.gob.ar/feeds/CAP/oladecalor/7_cap_es.xml';
+  // Se juntan los tres; la misma alerta en dos canales se pide una vez; el enlace al propio canal (rss_…xml) no cuenta como alerta.
+  const t = gs.juntarCanales([{ codigo: 200, texto: rss([a1, c1]) }, { codigo: 200, texto: rss([a1]) }, { codigo: 200, texto: rss([]) }]);
+  assert.deepStrictEqual(Array.from(gs.enlacesDelCanal(t)), [a1, 'https://ssl.smn.gob.ar/feeds/CAP/oladecalor/7_cap_es.xml']);
+  // Canales vacíos: ninguna alerta (el sitio sigue la regla del canal vacío).
+  assert.strictEqual(gs.enlacesDelCanal(gs.juntarCanales([{ codigo: 200, texto: rss([]) }, { codigo: 200, texto: rss([]) }])).length, 0);
+  // Si el general falla pero responde otro, se usa el otro.
+  assert.deepStrictEqual(Array.from(gs.enlacesDelCanal(gs.juntarCanales([{ codigo: 503, texto: '' }, { codigo: 200, texto: rss([a1]) }]))), [a1]);
+  // Si no responde ninguno, el error del general, como antes.
+  assert.throws(() => gs.juntarCanales([{ codigo: 503, texto: '' }, { codigo: 404, texto: '' }]), /respondió 503/);
+  assert.throws(() => gs.juntarCanales([{ codigo: 200, texto: '<html>mantenimiento</html>' }, { codigo: 500, texto: '' }]), /no devolvió un listado/);
+  // Los canales que se leen: el general y los dos públicos nuevos; nunca los de muy corto plazo.
+  assert.strictEqual(gs.FEED, 'https://ssl.smn.gob.ar/CAP/AR.php');
+  assert.deepStrictEqual(Array.from(gs.FEEDS_EXTRA), ['https://ssl.smn.gob.ar/feeds/CAP/rss_alertaCAP_nuevo_2026.xml', 'https://ssl.smn.gob.ar/feeds/CAP/oladecalor/rss_ola_calor_nuevo.xml']);
+  assert.ok(!gs.FEEDS_EXTRA.some(u => /cortoplazo|avisocorto/.test(u)));
+});
+
 prueba('script: alertas por calor del SMN (temperaturas extremas, carpeta oladecalor)', () => {
   // El canal general trae las de calor en otra carpeta y en www3: se toman, se piden por ssl y no se repiten. Las de muy corto plazo no.
   const canal = '<link>https://ssl.smn.gob.ar/feeds/CAP/xml_generados/1_cap_es.xml</link><link>https://www3.smn.gob.ar/feeds/CAP/oladecalor/87532_cap_es.xml</link>' +

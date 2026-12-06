@@ -2,6 +2,10 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
+## Sin publicar (varios canales públicos del SMN, solo el script, `[skip netlify]`)
+
+- **El script lee los tres canales públicos del SMN** (6/12, pedido de Mariano: el canal general estaba vacío desde el 4/12 a la noche aunque la página del SMN mostraba alertas; se descartó usar el servicio interno de la página). Además de `CAP/AR.php`, lee los otros dos que lista smn.gob.ar/rss: alertas y advertencias (`rss_alertaCAP_nuevo_2026.xml`) y temperaturas extremas (`oladecalor/rss_ola_calor_nuevo.xml`) (`FEEDS_EXTRA`, `juntarCanales`). Junta los enlaces sin repetir; el enlace al propio canal no cuenta como alerta; alcanza con que responda uno (si no responde ninguno, el mismo error de antes). Dos pedidos más al SMN por lectura. `diagnostico()` muestra los tres. 113 pruebas. **Hay que pegar el script** (no cambia `doGet` ni `doPost`: no hace falta versión nueva de la implementación web).
+
 ## Publicado el 6/12 (frase del mapa del SMN en gris, `1804526`)
 
 - **Mapa del SMN en gris: dice que el que no publica es el SMN** (5/12, pedido de Mariano: el canal del SMN estuvo vacío para todo el país todo el día y la frase "No se pudo confirmar el informe del SMN" sonaba a falla del sitio). Cuando la última lectura anduvo pero el SMN no listó ninguna alerta del país (`smnSinPublicar`: `smnVigente()` y `leidas === 0`), debajo del mapa dice "El SMN no está publicando sus alertas en este momento: los municipios quedan en gris." con el enlace "Ver en el SMN", y la tarjeta del municipio "El SMN no está publicando sus alertas en este momento.". Si el que falló es la lectura, queda la frase de antes. Huella nueva del código (CSP): `sha256-+Hls3zqUPl5U4NzlFBNIaJWO+HlWQbD3OS2bcymtyas=`. 112 pruebas.

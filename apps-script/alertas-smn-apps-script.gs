@@ -33,6 +33,9 @@
  */
 
 var FEED = 'https://ssl.smn.gob.ar/CAP/AR.php';
+// Otros canales públicos del SMN (smn.gob.ar/rss, 6/12/2026): alertas y advertencias, y temperaturas extremas. Se leen junto con
+// el general por si el SMN deja de usar uno; las alertas repetidas se piden una sola vez. Los de muy corto plazo no se usan.
+var FEEDS_EXTRA = ['https://ssl.smn.gob.ar/feeds/CAP/rss_alertaCAP_nuevo_2026.xml', 'https://ssl.smn.gob.ar/feeds/CAP/oladecalor/rss_ola_calor_nuevo.xml'];
 var AJUSTE_H = 3;                   // corrección horaria del canal mientras venga corrido (ver leerCap y controlAjuste)
 var DIAS = 4;                       // hoy y los tres días siguientes
 var TZ = 'America/Argentina/Buenos_Aires';
@@ -226,10 +229,23 @@ function armar(caps, hoy, ahora) {
 function enlacesDelCanal(texto) {
   var vistos = {}, out = [], re = /https?:\/\/(?:ssl|www3)\.smn\.gob\.ar\/feeds\/CAP\/((?:xml_generados|oladecalor)\/[^"'<>\s)\]]+\.xml)/g, m;
   while ((m = re.exec(texto))) {
+    if (/\/rss_[^\/]*$/.test(m[1])) continue;   // el propio canal (rss_…xml), no una alerta
     var u = 'https://ssl.smn.gob.ar/feeds/CAP/' + m[1];
     if (!vistos[u]) { vistos[u] = 1; out.push(u); }
   }
   return out;
+}
+
+// Junta el texto de los canales del SMN ([{ codigo, texto }], el general primero). Alcanza con que responda bien uno;
+// si no responde ninguno, da el error del general, como antes de leer varios.
+function juntarCanales(rs) {
+  var ok = rs.filter(function (r) { return r && r.codigo === 200 && /<rss|<feed/.test(r.texto || '') && (r.texto || '').indexOf('CAP') >= 0; });
+  if (!ok.length) {
+    var g = rs[0] || {};
+    if (g.codigo !== 200) throw new Error('El canal del SMN respondió ' + g.codigo);
+    throw new Error('El canal del SMN no devolvió un listado de alertas.');
+  }
+  return ok.map(function (r) { return r.texto; }).join('\n');
 }
 
 /* ---------- copia horaria de lluvia, ríos, Yacyretá y ONI (funciones puras) ---------- */
@@ -856,10 +872,8 @@ function horasPrevias() {
 
 // Lee el canal del SMN y arma las alertas. Da error si el canal no responde bien.
 function leerSmn(hoy, ahora) {
-  var r = UrlFetchApp.fetch(FEED, { muteHttpExceptions: true });
-  if (r.getResponseCode() !== 200) throw new Error('El canal del SMN respondió ' + r.getResponseCode());
-  var texto = r.getContentText();
-  if (texto.indexOf('CAP') < 0) throw new Error('El canal del SMN no devolvió un listado de alertas.');
+  var rs = UrlFetchApp.fetchAll([FEED].concat(FEEDS_EXTRA).map(function (u) { return { url: u, muteHttpExceptions: true }; }));
+  var texto = juntarCanales(rs.map(function (x) { return { codigo: x.getResponseCode(), texto: x.getContentText() }; }));
   var urls = enlacesDelCanal(texto), xmls = [], fallas = 0;
   for (var i = 0; i < urls.length; i += 40) {
     var tanda = UrlFetchApp.fetchAll(urls.slice(i, i + 40).map(function (u) { return { url: u, muteHttpExceptions: true }; }));
@@ -1222,10 +1236,12 @@ function instalar() {
 
 // Diagnóstico: muestra qué responde el canal del SMN a los servidores de Google.
 function diagnostico() {
-  var r = UrlFetchApp.fetch(FEED, { muteHttpExceptions: true });
-  var t = r.getContentText();
-  Logger.log('Código: ' + r.getResponseCode() + ' | tipo: ' + r.getHeaders()['Content-Type'] + ' | largo: ' + t.length + ' | enlaces CAP: ' + enlacesDelCanal(t).length);
-  Logger.log('Inicio: ' + t.slice(0, 700));
+  [FEED].concat(FEEDS_EXTRA).forEach(function (u) {
+    var r = UrlFetchApp.fetch(u, { muteHttpExceptions: true });
+    var t = r.getContentText();
+    Logger.log(u + ' | código: ' + r.getResponseCode() + ' | tipo: ' + r.getHeaders()['Content-Type'] + ' | largo: ' + t.length + ' | enlaces CAP: ' + enlacesDelCanal(t).length);
+    if (u === FEED) Logger.log('Inicio: ' + t.slice(0, 700));
+  });
 }
 
 // Diagnóstico de la copia horaria: muestra qué fuentes responden a los servidores de Google.
