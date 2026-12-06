@@ -2,6 +2,10 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
+## Sin publicar (frase del mapa del SMN en gris, `[skip netlify]`)
+
+- **Mapa del SMN en gris: dice que el que no publica es el SMN** (5/12, pedido de Mariano: el canal del SMN estuvo vacío para todo el país todo el día y la frase "No se pudo confirmar el informe del SMN" sonaba a falla del sitio). Cuando la última lectura anduvo pero el SMN no listó ninguna alerta del país (`smnSinPublicar`: `smnVigente()` y `leidas === 0`), debajo del mapa dice "El SMN no está publicando sus alertas en este momento: los municipios quedan en gris." con el enlace "Ver en el SMN", y la tarjeta del municipio "El SMN no está publicando sus alertas en este momento.". Si el que falló es la lectura, queda la frase de antes. Huella nueva del código (CSP): `sha256-+Hls3zqUPl5U4NzlFBNIaJWO+HlWQbD3OS2bcymtyas=`. 112 pruebas.
+
 ## Sin publicar (correos: SMN a las 6 horas y fuentes a las 24 horas cualquier día, `[skip netlify]`)
 
 - **Correo si el SMN no se lee** (3/12, pedido de Mariano al revisar los plazos de los correos: si el canal del SMN fallaba o venía vacío, nadie avisaba; el mapa del SMN quedaba gris a las 3 horas y nada más). `avisarSmn` y `decidirSmn` en el script: a la cuenta dueña del script cuando pasan más de 6 horas sin una lectura buena (`SMN_AVISO_H`; buena = el canal respondió y trajo alertas del país), una sola vez, y otro cuando vuelve. Guarda la hora de la última lectura buena en la propiedad `smnBueno` y lo avisado en `avisoSmn`. No pide nada más al SMN: usa la lectura de cada hora. **Hay que pegar el script** (no cambia `doGet` ni `doPost`: no hace falta versión nueva de la implementación web).
