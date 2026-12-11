@@ -248,6 +248,15 @@ function juntarCanales(rs) {
   return ok.map(function (r) { return r.texto; }).join('\n');
 }
 
+// Cuenta las alertas leídas sin las de temperaturas extremas (carpeta oladecalor). 11/12/2026: con el canal de tormentas
+// vacío y solo una alerta por calor en el país (8/12, La Quiaca), el sitio no tiene que tomar el canal como bueno y pintar
+// el Chaco en verde: leidas = 0 sigue diciendo "el SMN no está publicando" (gris, sin avisos, correo a las 6 horas).
+// calor = alertas por calor leídas, solo para el registro.
+function contarLeidas(urls) {
+  var calor = urls.filter(function (u) { return /\/oladecalor\//.test(u); }).length;
+  return { leidas: urls.length - calor, calor: calor };
+}
+
 /* ---------- copia horaria de lluvia, ríos, Yacyretá y ONI (funciones puras) ---------- */
 
 function urlLluvia(pts) {
@@ -882,7 +891,7 @@ function leerSmn(hoy, ahora) {
   // Si falló más de la cuarta parte, no se pisa el dato anterior: podría faltar justo una alerta del Chaco.
   if (urls.length && fallas > urls.length / 4) throw new Error('No se pudieron leer ' + fallas + ' de ' + urls.length + ' alertas.');
   var datos = armarConAjuste(xmls, hoy, ahora, horasPrevias());
-  datos.leidas = urls.length; datos.fallas = fallas;
+  var c = contarLeidas(urls); datos.leidas = c.leidas; datos.calor = c.calor; datos.fallas = fallas;
   if (datos.ajuste.horas !== AJUSTE_H) console.warn('El canal del SMN ya no viene corrido: las horas se usan sin corregir.');
   return datos;
 }

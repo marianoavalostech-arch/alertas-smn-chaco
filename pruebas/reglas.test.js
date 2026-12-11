@@ -1062,6 +1062,19 @@ prueba('script: la corrección de 3 horas del canal del SMN se decide sola', () 
   assert.strictEqual(armar([xml('15:00:00', '20:59:59'), xml('21:00:00', '23:59:59'), xml('09:00:00', '14:59:59')], 0).ajuste.horas, 3);
 });
 
+prueba('script: el canal general convertido en página y la alerta por calor sola (11/12/2026)', () => {
+  // AR.php pasó a ser una página HTML ("Sin Avisos Meteorologicos"): no cuenta como canal; se usan los otros.
+  const html = '<!DOCTYPE html><html><head><title>RSS CAP SMN</title></head><body><h1>Servicio Meteorologico Nacional - RSS CAP</h1><div class="titulo">Sin Avisos Meteorologicos</div></body></html>';
+  const rss = (links) => '<?xml version="1.0"?><rss version="2.0"><channel><title>CAP</title>' + links.map(l => '<item><link>' + l + '</link></item>').join('') + '</channel></rss>';
+  const a1 = 'https://ssl.smn.gob.ar/feeds/CAP/xml_generados/1_cap_es.xml', c1 = 'https://www3.smn.gob.ar/feeds/CAP/oladecalor/7_cap_es.xml';
+  assert.deepStrictEqual(Array.from(gs.enlacesDelCanal(gs.juntarCanales([{ codigo: 200, texto: html }, { codigo: 200, texto: rss([a1]) }, { codigo: 200, texto: rss([]) }]))), [a1]);
+  assert.throws(() => gs.juntarCanales([{ codigo: 200, texto: html }, { codigo: 404, texto: '' }]), /no devolvió un listado/);
+  // Solo una alerta por calor en el país: no es lectura buena (leidas 0 -> gris, sin avisos); con una de tormenta, sí.
+  const u = Array.from(gs.enlacesDelCanal(gs.juntarCanales([{ codigo: 200, texto: html }, { codigo: 200, texto: rss([]) }, { codigo: 200, texto: rss([c1]) }])));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(gs.contarLeidas(u))), { leidas: 0, calor: 1 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(gs.contarLeidas([a1, 'https://ssl.smn.gob.ar/feeds/CAP/oladecalor/7_cap_es.xml']))), { leidas: 1, calor: 1 });
+});
+
 prueba('script: varios canales públicos del SMN (general, alertas 2026 y calor)', () => {
   const rss = (links) => '<?xml version="1.0"?><rss version="2.0"><channel><title>SMN</title><link>https://ssl.smn.gob.ar/feeds/CAP/oladecalor/rss_ola_calor_nuevo.xml</link>' +
     links.map(l => '<item><link>' + l + '</link></item>').join('') + '</channel></rss>';
