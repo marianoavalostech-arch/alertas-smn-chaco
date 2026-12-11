@@ -984,6 +984,20 @@ prueba('mapa: Monitoreo del Niño (de entrada) o Servicio Meteorológico, solo c
   assert.ok(S("$('portada').innerHTML").includes('Con alerta oficial') && S("$('portada').innerHTML").includes('4 de 70'), 'portada con el SMN elegido: la cuenta del Monitoreo');
   prep('smn', true, false);
   assert.deepStrictEqual(cols(), ['gris', 'gris', 'gris', 'gris'], 'SMN sin informe: gris');
+  // Día con solo alertas por calor en el país (11/12/2026, decisión de Mariano): el SMN no listó otras (leidas 0); la de calor se pinta y el resto queda gris
+  prep('smn', true);
+  S(`SMN.leidas=0;SMN.alertas={${CH}:[['2026-11-13',101,3,3,3,3]],${RE}:[['2026-11-14',41,0,0,4,0]]}`);
+  assert.deepStrictEqual(cols(), ['gris', 'gris', 'amarillo', 'gris'], 'solo calor: la alerta por calor se pinta y lo demás queda gris (una de tormenta con leidas 0 no cuenta)');
+  assert.ok(S('smnSoloTemp()') === true && S('smnTempTxt()') === 'calor extremo');
+  const eT = {}, nT = {}; elementos.mEstSmn = eT; elementos.modoNota = nT; S('pintarModo()');
+  assert.strictEqual(eT.innerHTML, '<i aria-hidden="true" data-c="amarillo"></i>1 con alerta', 'el botón cuenta el municipio con alerta por calor');
+  assert.ok(nT.innerHTML.startsWith('En este momento el SMN solo publica alertas por calor extremo: los demás municipios quedan en gris') && nT.innerHTML.includes('https://www.smn.gob.ar/alertas'), nT.innerHTML);
+  assert.ok(codigo.includes("smnSoloTemp()?'<p>En este momento el SMN solo publica alertas por '+smnTempTxt()+', y este municipio no tiene."), 'tarjeta de un municipio en gris');
+  // Sin alertas por calor: todo gris, con la frase de siempre
+  S('SMN.alertas={}'); S('pintarModo()');
+  assert.deepStrictEqual(cols(), ['gris', 'gris', 'gris', 'gris']);
+  assert.ok(S('smnSoloTemp()') === false && nT.innerHTML.startsWith('El SMN no está publicando sus alertas en este momento') && eT.innerHTML.endsWith('Sin informe'), nT.innerHTML + ' / ' + eT.innerHTML);
+  delete elementos.mEstSmn; delete elementos.modoNota;
   // Sin el Monitoreo al día (o con más de 24 horas): el cálculo de antes (lluvia, SMN y el Paraná en la costa)
   prep('nino', false);
   assert.strictEqual(S('modoEf()'), 'calc');
@@ -1069,7 +1083,7 @@ prueba('script: el canal general convertido en página y la alerta por calor sol
   const a1 = 'https://ssl.smn.gob.ar/feeds/CAP/xml_generados/1_cap_es.xml', c1 = 'https://www3.smn.gob.ar/feeds/CAP/oladecalor/7_cap_es.xml';
   assert.deepStrictEqual(Array.from(gs.enlacesDelCanal(gs.juntarCanales([{ codigo: 200, texto: html }, { codigo: 200, texto: rss([a1]) }, { codigo: 200, texto: rss([]) }]))), [a1]);
   assert.throws(() => gs.juntarCanales([{ codigo: 200, texto: html }, { codigo: 404, texto: '' }]), /no devolvió un listado/);
-  // Solo una alerta por calor en el país: no es lectura buena (leidas 0 -> gris, sin avisos); con una de tormenta, sí.
+  // Solo una alerta por calor en el país: no es lectura buena (leidas 0: correo a las 6 horas; el mapa del SMN pinta solo las de calor y deja el resto en gris, 11/12/2026; el aviso por calor sale igual); con una de tormenta, sí.
   const u = Array.from(gs.enlacesDelCanal(gs.juntarCanales([{ codigo: 200, texto: html }, { codigo: 200, texto: rss([]) }, { codigo: 200, texto: rss([c1]) }])));
   assert.deepStrictEqual(JSON.parse(JSON.stringify(gs.contarLeidas(u))), { leidas: 0, calor: 1 });
   assert.deepStrictEqual(JSON.parse(JSON.stringify(gs.contarLeidas([a1, 'https://ssl.smn.gob.ar/feeds/CAP/oladecalor/7_cap_es.xml']))), { leidas: 1, calor: 1 });

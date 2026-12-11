@@ -2,6 +2,10 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
+## Para publicar (mapa del SMN con las alertas por calor)
+
+- **Mapa del SMN: las alertas por calor se pintan aunque el SMN no liste otras** (11/12, decisión de Mariano al revisar "Cómo viajan los datos"). Con solo alertas por calor en el país (`leidas` 0), el mapa quedaba todo gris, también el municipio con alerta por calor, mientras el aviso al celular por esa alerta salía igual (`avisarAlertas` no mira `leidas`; el comentario de `contarLeidas` dice "sin avisos", pero no es así). Ahora `colorDe` pinta las de calor o frío extremo (`SMN_TEMP`, `pisoSMN(i, true)`) y deja el resto en gris; el botón "Servicio Meteorológico" las cuenta; la frase dice "En este momento el SMN solo publica alertas por calor extremo: los demás municipios quedan en gris, porque no se sabe si tienen otras alertas" (`smnSoloTemp`, `smnTempTxt`), y la tarjeta de un municipio en gris lo dice igual. Sin cambios en el script. Probado en el navegador con la copia real de las 10:57 cambiada a una sola alerta por calor en Charata: Charata en amarillo, 69 en gris, "1 con alerta", sin errores. 114 pruebas.
+
 ## Subido el 11/12 (varios canales públicos del SMN, solo el script, `[skip netlify]`)
 
 - **El canal general del SMN pasó a ser una página y la alerta por calor sola no cuenta como canal bueno** (11/12). Desde el 11/12 a la mañana `CAP/AR.php` (la dirección registrada en la OMM) responde una página HTML ("Sin Avisos Meteorologicos") en lugar del listado: `juntarCanales` ya la dejaba afuera y se usan los otros dos canales. Las alertas por calor (`oladecalor`) ya no cuentan en `leidas` (`contarLeidas`; quedan en `calor`): con el canal de tormentas vacío y solo una alerta por calor en el país (8/12, La Quiaca), el sitio no toma el canal como bueno ni pinta el Chaco en verde; sigue gris, sin avisos y con el correo de las 6 horas. Decisión de Mariano: subir el script sin esperar a que vuelva el SMN. 114 pruebas.
