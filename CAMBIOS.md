@@ -2,7 +2,7 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
-## Sin publicar (frase del mapa del SMN en gris)
+## Para publicar (frase del mapa del SMN en gris)
 
 - **Mapa del SMN en gris: la frase ya no afirma que el SMN no publica** (15/12, pedido de Mariano). Ese día los canales estaban vacíos porque no había alertas en todo el país (smn.gob.ar/alertas, emisión de las 6:09, toda en verde) y "El SMN no está publicando sus alertas en este momento" sonaba a falla. Ahora, debajo del mapa y en la tarjeta del municipio: "El canal del SMN no trae alertas en este momento. Puede que no haya ninguna: confirmalo en el SMN", con el enlace. El mapa sigue en gris. Sin cambios en el script. Huella nueva del código (CSP): `sha256-+DSNH9STVkosx46QtO2so6HiiMeK3pXM5wrZtBtwZCk=`. 114 pruebas.
 
