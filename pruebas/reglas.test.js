@@ -996,7 +996,7 @@ prueba('mapa: Monitoreo del Niño (de entrada) o Servicio Meteorológico, solo c
   // Sin alertas por calor: todo gris, con la frase de siempre
   S('SMN.alertas={}'); S('pintarModo()');
   assert.deepStrictEqual(cols(), ['gris', 'gris', 'gris', 'gris']);
-  assert.ok(S('smnSoloTemp()') === false && nT.innerHTML.startsWith('El SMN no está publicando sus alertas en este momento') && eT.innerHTML.endsWith('Sin informe'), nT.innerHTML + ' / ' + eT.innerHTML);
+  assert.ok(S('smnSoloTemp()') === false && nT.innerHTML.startsWith('El canal del SMN no trae alertas en este momento. Puede que no haya ninguna: <a href="https://www.smn.gob.ar/alertas"') && eT.innerHTML.endsWith('Sin informe'), nT.innerHTML + ' / ' + eT.innerHTML);
   delete elementos.mEstSmn; delete elementos.modoNota;
   // Sin el Monitoreo al día (o con más de 24 horas): el cálculo de antes (lluvia, SMN y el Paraná en la costa)
   prep('nino', false);

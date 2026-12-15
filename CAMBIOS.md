@@ -2,6 +2,10 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
+## Sin publicar (frase del mapa del SMN en gris)
+
+- **Mapa del SMN en gris: la frase ya no afirma que el SMN no publica** (15/12, pedido de Mariano). Ese día los canales estaban vacíos porque no había alertas en todo el país (smn.gob.ar/alertas, emisión de las 6:09, toda en verde) y "El SMN no está publicando sus alertas en este momento" sonaba a falla. Ahora, debajo del mapa y en la tarjeta del municipio: "El canal del SMN no trae alertas en este momento. Puede que no haya ninguna: confirmalo en el SMN", con el enlace. El mapa sigue en gris. Sin cambios en el script. Huella nueva del código (CSP): `sha256-+DSNH9STVkosx46QtO2so6HiiMeK3pXM5wrZtBtwZCk=`. 114 pruebas.
+
 ## Publicado el 11/12 (mapa del SMN con las alertas por calor, `8f90330`)
 
 - **Mapa del SMN: las alertas por calor se pintan aunque el SMN no liste otras** (11/12, decisión de Mariano al revisar "Cómo viajan los datos"). Con solo alertas por calor en el país (`leidas` 0), el mapa quedaba todo gris, también el municipio con alerta por calor, mientras el aviso al celular por esa alerta salía igual (`avisarAlertas` no mira `leidas`; el comentario de `contarLeidas` dice "sin avisos", pero no es así). Ahora `colorDe` pinta las de calor o frío extremo (`SMN_TEMP`, `pisoSMN(i, true)`) y deja el resto en gris; el botón "Servicio Meteorológico" las cuenta; la frase dice "En este momento el SMN solo publica alertas por calor extremo: los demás municipios quedan en gris, porque no se sabe si tienen otras alertas" (`smnSoloTemp`, `smnTempTxt`), y la tarjeta de un municipio en gris lo dice igual. Sin cambios en el script. Probado en el navegador con la copia real de las 10:57 cambiada a una sola alerta por calor en Charata: Charata en amarillo, 69 en gris, "1 con alerta", sin errores. 114 pruebas. Verificado en el sitio publicado (11/12, 11:35): código nuevo y huella de la CSP en su lugar, sin errores; con los datos reales (116 alertas) el mapa del SMN sigue igual (58 en amarillo); con la misma simulación en memoria, Charata en amarillo, 69 en gris, "1 con alerta" y la frase nueva.
