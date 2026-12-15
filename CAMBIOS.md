@@ -2,7 +2,14 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
-## Para publicar (frase del mapa del SMN en gris)
+## Para pegar en Google (prueba del canal vacío y correos, solo el script, `[skip netlify]`)
+
+- **Prueba: ¿no hay alertas o falla el canal del SMN?** (15/12, pedido de Mariano: ese día no había alertas en todo el país y llegó el correo de las 6 horas como si fuera una falla). Con el canal vacío, el script anota una conclusión con dos indicios: si hay avisos a muy corto plazo por tormentas (otro canal público, que siguió andando durante la caída del 4 al 11/12) y si las últimas alertas desaparecieron antes de vencer. No cambia el mapa, las alertas ni los avisos al celular. Historial con `verPrueba()`. Un pedido más al SMN por lectura, solo con el canal vacío. Detalle en el README ("Prueba del canal vacío").
+- **Correo de las 6 horas del SMN**: el asunto dice qué parece pasar: no se puede leer, parece estar fallando, no tiene alertas, o no se sabe. Mismo plazo y una sola vez.
+- **Correo de los avisos al celular**: sale recién si también falla el reintento de la lectura siguiente (el 13/12 dos avisos dieron 503 y salieron bien a la hora).
+- Corregido el comentario de `contarLeidas`: el aviso por calor sale aunque no haya otras alertas. 116 pruebas. **Hay que pegar el script** (no cambia `doGet` ni `doPost`: no hace falta versión nueva de la implementación web).
+
+## Publicado el 15/12 (frase del mapa del SMN en gris, `b3d7e37`)
 
 - **Mapa del SMN en gris: la frase ya no afirma que el SMN no publica** (15/12, pedido de Mariano). Ese día los canales estaban vacíos porque no había alertas en todo el país (smn.gob.ar/alertas, emisión de las 6:09, toda en verde) y "El SMN no está publicando sus alertas en este momento" sonaba a falla. Ahora, debajo del mapa y en la tarjeta del municipio: "El canal del SMN no trae alertas en este momento. Puede que no haya ninguna: confirmalo en el SMN", con el enlace. El mapa sigue en gris. Sin cambios en el script. Huella nueva del código (CSP): `sha256-+DSNH9STVkosx46QtO2so6HiiMeK3pXM5wrZtBtwZCk=`. 114 pruebas.
 

@@ -1283,6 +1283,63 @@ prueba('aviso: SMN sin una lectura buena por más de 6 horas, por correo a Maria
   assert.ok(/avisarPuentes\(ahora\)[^\n]*\n\s*try \{ console\.log\('Correo del SMN: ' \+ avisarSmn\(r, ahora\)\)/.test(gsTxt), 'se mira en cada lectura y nunca frena la renovación');
 });
 
+prueba('prueba del canal vacío (15/12): falla del SMN, sin alertas o no se sabe', () => {
+  const ahora = new Date('2026-12-15T16:00:00Z'), hace = h => new Date(ahora - h * 36e5).toISOString(), J = x => JSON.parse(JSON.stringify(x));
+  const d = (o, t) => { const r = gs.decidirVacio(Object.assign({ vaciado: hace(5), vence: hace(6), acp: '', acpOk: true }, o), t || ahora); return r.v + ' ' + r.m; };
+  assert.strictEqual(d({}), 'sin vencidas');
+  assert.strictEqual(d({ acp: hace(15) }), 'sin vencidas', 'un aviso viejo, de antes del vaciado, no cuenta');
+  assert.strictEqual(d({ acp: hace(1) }), 'falla acp', 'avisos de tormenta con el canal vacío');
+  assert.strictEqual(d({ acp: hace(1), vence: '' }), 'falla acp', 'no hace falta el vencimiento');
+  assert.strictEqual(d({ vence: hace(-8) }), 'falla antes', 'desaparecieron antes de vencer');
+  assert.strictEqual(d({ acp: hace(5.5) }), 'duda acp-previo');
+  assert.strictEqual(d({ vaciado: hace(12), vence: hace(13), acp: hace(8) }), 'duda acp-posterior');
+  assert.strictEqual(d({ acpOk: false }), 'duda acp-sin-leer');
+  assert.strictEqual(d({ vence: '' }), 'duda sin-vencimiento', 'recién instalado');
+  assert.strictEqual(d({ vaciado: hace(25), vence: hace(26) }), 'duda tiempo');
+  // Canal de corto plazo: la hora sale del nombre del archivo (UTC); el renglón de relleno no es un aviso.
+  const rss = x => '<?xml version="1.0"?><rss version="2.0"><channel>' + x + '</channel></rss>', L = n => '<item><link>https://ssl.smn.gob.ar/feeds/CAP/avisocortoplazo/' + n + '_cap_es.xml</link></item>';
+  assert.strictEqual(gs.ultimoAcp(rss(L('2026_12_15_0013') + L('2026_12_15_0117') + L('2026_12_14_2308')), ahora), '2026-12-15T01:17:00.000Z');
+  assert.strictEqual(gs.ultimoAcp(rss('<item><title>Aviso</title><description>No se han emitido Avisos Meteorologicos a corto plazo en la REPUBLICA ARGENTINA</description></item>'), ahora), '');
+  assert.strictEqual(gs.ultimoAcp(rss(''), ahora), '');
+  assert.throws(() => gs.ultimoAcp('<html>mantenimiento</html>', ahora), /no devolvió un listado/);
+  assert.throws(() => gs.ultimoAcp(rss('<item><link>https://otra/cosa.xml</link></item>'), ahora), /formato desconocido/);
+  // De una lectura a la otra: el canal de corto plazo se pide solo con el canal vacío; con alertas, vuelve a empezar.
+  let pedidos = 0; const acp = v => () => { pedidos++; if (v === null) throw new Error('x'); return v; };
+  let e = J(gs.seguirPrueba({}, { leidas: 40, vence: hace(6) }, new Date(hace(7)), acp('')));
+  assert.deepStrictEqual([e, pedidos], [{ v: 'bien', m: '', vence: hace(6) }, 0]);
+  e = J(gs.seguirPrueba(e, { leidas: 0, vence: '' }, new Date(hace(5)), acp('')));
+  assert.deepStrictEqual([e.v, e.vaciado, e.vence, pedidos], ['sin', hace(5), hace(6), 1]);
+  e = J(gs.seguirPrueba(e, null, new Date(hace(4)), acp('')));
+  assert.deepStrictEqual([e.v, e.vaciado, pedidos], ['sin-respuesta', hace(5), 1]);
+  e = J(gs.seguirPrueba(e, { leidas: 0 }, new Date(hace(3)), acp(null)));
+  assert.strictEqual(e.m, 'acp-sin-leer');
+  e = J(gs.seguirPrueba(e, { leidas: 0 }, ahora, acp(hace(1))));
+  assert.deepStrictEqual([e.v, e.vaciado], ['falla', hace(5)]);
+  assert.deepStrictEqual(J(gs.seguirPrueba(e, { leidas: 3, vence: hace(-9) }, ahora, acp(''))), { v: 'bien', m: '', vence: hace(-9) });
+  // Vencimiento de la última alerta: sin las de calor. No se publica: juntar lo saca.
+  assert.strictEqual(gs.venceUltima([{ ev: 37, hasta: new Date(hace(2)) }, null, { ev: 101, hasta: new Date(hace(-20)) }]), hace(2));
+  const j = gs.juntar({}, '2026-12-15', ahora, () => ({ capturado: 'x', leidas: 2, vence: hace(1) }), () => { throw new Error('sin red'); });
+  assert.deepStrictEqual([J(j.senal), 'vence' in j.datos], [{ leidas: 2, vence: hace(1) }, false]);
+  // El correo de las 6 horas dice cuál de los casos parece ser.
+  const a = (f, x) => gs.textoSmn(f, x).asunto;
+  assert.strictEqual(a('respondió 503', { v: 'sin-respuesta' }), 'el SMN no se puede leer hace más de 6 horas');
+  assert.strictEqual(a('', { v: 'falla', m: 'acp' }), 'el SMN parece estar fallando');
+  assert.strictEqual(a('', { v: 'sin', m: 'vencidas' }), 'el SMN no tiene alertas, parece normal');
+  assert.strictEqual(a('', { v: 'duda', m: 'tiempo' }), 'el SMN no trae alertas hace más de 6 horas');
+  assert.ok(gs.textoSmn('', null).cuerpo.includes('No se sabe'), 'si la prueba falla, el correo sale igual');
+});
+
+prueba('correo de los avisos al celular: recién si falla también el reintento (15/12)', () => {
+  const f = (...a) => { const r = gs.decidirFcm(...a); return [r.mandar, r.estado]; };
+  assert.deepStrictEqual(f(2, 62, ''), [false, 'espera']);
+  assert.deepStrictEqual(f(0, 2, 'espera'), [false, ''], 'el 13/12: el reintento salió bien, sin correo');
+  assert.deepStrictEqual(f(2, 2, 'espera'), [true, '1']);
+  assert.deepStrictEqual(f(2, 2, '1'), [false, '1'], 'uno solo por caída');
+  assert.deepStrictEqual(f(0, 0, 'espera'), [false, ''], 'sin nada para reintentar, no queda en espera');
+  assert.deepStrictEqual(f(0, 0, '1'), [false, '1']);
+  assert.deepStrictEqual(f(0, 5, '1'), [false, '']);
+});
+
 prueba('puente del nivel por municipio (25/11): se usa solo si la lectura directa falló, con menos de 3 horas, y el correo sigue viendo la ruta caída', () => {
   const ahora = new Date('2026-11-25T17:00:00Z'), hace = h => new Date(ahora - h * 36e5).toISOString(), J = x => JSON.parse(JSON.stringify(x));
   const mun = { Resistencia: 1 }, viejo = { mun: { Resistencia: 2 }, t: hace(120) };

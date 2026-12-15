@@ -34,8 +34,10 @@
 
 var FEED = 'https://ssl.smn.gob.ar/CAP/AR.php';
 // Otros canales públicos del SMN (smn.gob.ar/rss, 6/12/2026): alertas y advertencias, y temperaturas extremas. Se leen junto con
-// el general por si el SMN deja de usar uno; las alertas repetidas se piden una sola vez. Los de muy corto plazo no se usan.
+// el general por si el SMN deja de usar uno; las alertas repetidas se piden una sola vez. Los de muy corto plazo no se muestran ni avisan:
+// su canal (FEED_ACP) se mira solo como control cuando no hay ninguna alerta en el país (ver decidirVacio).
 var FEEDS_EXTRA = ['https://ssl.smn.gob.ar/feeds/CAP/rss_alertaCAP_nuevo_2026.xml', 'https://ssl.smn.gob.ar/feeds/CAP/oladecalor/rss_ola_calor_nuevo.xml'];
+var FEED_ACP = 'https://ssl.smn.gob.ar/feeds/CAP/avisocortoplazo/rss_acpCAP.xml';
 var AJUSTE_H = 3;                   // corrección horaria del canal mientras venga corrido (ver leerCap y controlAjuste)
 var DIAS = 4;                       // hoy y los tres días siguientes
 var TZ = 'America/Argentina/Buenos_Aires';
@@ -47,6 +49,8 @@ var PUENTE_H = 3;                   // horas que vale una lectura del nivel por 
 var HORAS_MONITOREO = 12;           // horas sin una lectura buena de una fuente del Centro de Monitoreo para avisarle a su equipo técnico
 var PUENTES = { CLAVE_PUENTE: 'la Raspberry', CLAVE_PUENTE_2: 'el equipo de Windows' };   // equipos puente y su clave (27/11/2026: se turnan, la Raspberry en las horas pares y el de Windows en las impares)
 var SMN_AVISO_H = 6;                // horas sin una lectura buena del canal del SMN para avisar por correo a Mariano (3/12/2026)
+var ACP_H = 6;                      // prueba del canal vacío: horas en que un aviso a muy corto plazo cuenta como reciente (15/12/2026)
+var VACIO_DUDA_H = 24;              // prueba del canal vacío: horas desde el vaciado en que todavía se puede decir "parece que no hay alertas"
 var PUENTE_FALTA_H = 5;              // horas sin noticias de un equipo puente para avisar por correo (cada uno manda cada 2 horas: dos turnos perdidos)
 // Fuentes del Centro de Monitoreo que se avisan a su equipo técnico (24/11/2026), con el nombre que va en el correo.
 var FUENTES_MONITOREO = { oficial: 'Nivel de alerta por municipio', puertos: 'Altura de los ríos por hora en los puertos', localidades: 'Localidades con alerta', pluvio: 'Lluvia de los pluviómetros' };
@@ -156,12 +160,20 @@ function controlAjuste(caps, previo) {
   return { alineadas: alineadas, corridas: corridas, horas: horas };
 }
 
+// Hora (ISO) en que vence la última alerta de todo el país, sin las de temperaturas extremas; '' si no hay ninguna.
+function venceUltima(caps) {
+  var t = 0;
+  caps.forEach(function (c) { if (c && !SEGUIDAS[c.ev]) t = Math.max(t, c.hasta.getTime()); });
+  return t ? new Date(t).toISOString() : '';
+}
+
 // Lee las alertas, decide la corrección horaria y arma el resultado con esa corrección.
 function armarConAjuste(xmls, hoy, ahora, previo) {
   var caps = xmls.map(function (x) { return leerCap(x, AJUSTE_H); }), ajuste = controlAjuste(caps, previo);
   if (ajuste.horas !== AJUSTE_H) caps = xmls.map(function (x) { return leerCap(x, ajuste.horas); });
   var datos = armar(caps, hoy, ahora);
   datos.ajuste = ajuste;
+  datos.vence = venceUltima(caps);   // solo para la prueba del canal vacío: juntar lo saca, no se publica
   return datos;
 }
 
@@ -250,8 +262,8 @@ function juntarCanales(rs) {
 
 // Cuenta las alertas leídas sin las de temperaturas extremas (carpeta oladecalor). 11/12/2026: con el canal de tormentas
 // vacío y solo una alerta por calor en el país (8/12, La Quiaca), el sitio no tiene que tomar el canal como bueno y pintar
-// el Chaco en verde: leidas = 0 sigue diciendo "el SMN no está publicando" (gris, sin avisos, correo a las 6 horas).
-// calor = alertas por calor leídas, solo para el registro.
+// el Chaco en verde: con leidas = 0 el mapa pinta solo las de calor y deja el resto en gris, y sale el correo a las 6 horas.
+// El aviso al celular por calor sale igual: avisarAlertas no mira leidas. calor = alertas por calor leídas.
 function contarLeidas(urls) {
   var calor = urls.filter(function (u) { return /\/oladecalor\//.test(u); }).length;
   return { leidas: urls.length - calor, calor: calor };
@@ -612,6 +624,89 @@ function decidirAviso(t, ahora, avisado) {
   return viejo && !avisado ? 'avisar' : !viejo && avisado ? 'limpiar' : '';
 }
 
+/* ---------- prueba del canal vacío (15/12/2026): ¿no hay alertas o falla el SMN? ---------- */
+// Solo anota y aclara el correo de las 6 horas: no cambia el mapa, las alertas ni los avisos al celular. Con el canal solo no se
+// distingue (dice "No se han emitido avisos" también cuando está caído), así que se miran dos indicios:
+//  1. los avisos a muy corto plazo, que van por otro canal y siguieron saliendo durante la caída del 4 al 11/12/2026: si el SMN
+//     avisa tormentas y no hay ninguna alerta en el país, lo más probable es que falle el canal de alertas;
+//  2. cómo se vació: si las alertas desaparecieron antes de vencer, es sospechoso (aunque el SMN a veces las levanta antes).
+// Se ve con verPrueba(). Estado en la propiedad smnPrueba; historial en smnPruebaH (solo los cambios).
+
+// Hora (ISO) del último aviso a muy corto plazo del canal; '' si no hay ninguno. Da error si la respuesta no es el canal o no se entiende.
+// La hora sale del nombre del archivo (2026_12_15_0117_cap_es.xml), que está en UTC. Sin avisos, el canal trae un renglón de relleno
+// ("No se han emitido…") que no cuenta.
+function ultimoAcp(texto, ahora) {
+  if (!/<rss|<feed/.test(texto || '')) throw new Error('el canal de corto plazo no devolvió un listado');
+  var re = /avisocortoplazo\/(\d{4})_(\d\d)_(\d\d)_(\d\d)(\d\d)_[^"'<>\s]*\.xml/g, m, t = 0;
+  while ((m = re.exec(texto))) {
+    var x = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+    if (x <= ahora.getTime() + 10 * 60000) t = Math.max(t, x);
+  }
+  if (!t && /<item/.test(texto) && !/No se han emitido/i.test(texto)) throw new Error('avisos de corto plazo con un formato desconocido');
+  return t ? new Date(t).toISOString() : '';
+}
+
+// Conclusión con el canal vacío. e = { vaciado: primera lectura vacía, vence: vencimiento de la última alerta leída, acp: último aviso
+// a muy corto plazo visto, acpOk: si ese canal se pudo leer }. Devuelve { v: 'falla' | 'sin' | 'duda', m: motivo }.
+// Ante la duda, 'duda': decir que no hay alertas cuando sí hay es el error grave.
+function decidirVacio(e, ahora) {
+  var h = function (t) { return (ahora.getTime() - new Date(t).getTime()) / 36e5; };
+  var reciente = !!e.acp && h(e.acp) < ACP_H;
+  if (reciente && new Date(e.acp) > new Date(e.vaciado)) return { v: 'falla', m: 'acp' };
+  if (!e.vence) return { v: 'duda', m: 'sin-vencimiento' };
+  if (h(e.vaciado) > VACIO_DUDA_H) return { v: 'duda', m: 'tiempo' };
+  if (new Date(e.vence) > new Date(e.vaciado)) return { v: 'falla', m: 'antes' };
+  if (!e.acpOk) return { v: 'duda', m: 'acp-sin-leer' };
+  if (reciente) return { v: 'duda', m: 'acp-previo' };
+  if (e.acp && new Date(e.acp) > new Date(e.vaciado)) return { v: 'duda', m: 'acp-posterior' };
+  return { v: 'sin', m: 'vencidas' };
+}
+
+// Pasa el estado de la prueba a la lectura de ahora. s = { leidas, vence } de esta lectura, o null si el canal no respondió;
+// pedirAcp() devuelve la hora del último aviso a muy corto plazo (o da error) y se llama solo con el canal vacío.
+function seguirPrueba(antes, s, ahora, pedirAcp) {
+  var e = {}, k;
+  for (k in antes || {}) e[k] = antes[k];
+  if (!s) { e.v = 'sin-respuesta'; e.m = ''; return e; }   // no toca lo demás: no se sabe qué hay en el canal
+  if (s.leidas > 0) return { v: 'bien', m: '', vence: s.vence || '' };
+  if (!e.vaciado) e.vaciado = ahora.toISOString();
+  try { var a = pedirAcp(); e.acpOk = true; if (a && (!e.acp || a > e.acp)) e.acp = a; } catch (x) { e.acpOk = false; }
+  var d = decidirVacio(e, ahora);
+  e.v = d.v; e.m = d.m;
+  return e;
+}
+
+var TXT_PRUEBA = {
+  acp: 'el SMN dio avisos a muy corto plazo por tormentas, pero no lista ninguna alerta en el país',
+  antes: 'las alertas desaparecieron del canal antes de su hora de vencimiento',
+  vencidas: 'las últimas alertas ya habían vencido y no se vieron avisos de tormenta recientes',
+  'sin-vencimiento': 'no hay registro de cuándo vencían las últimas alertas',
+  tiempo: 'pasaron más de ' + VACIO_DUDA_H + ' horas desde que el canal se vació',
+  'acp-sin-leer': 'no se pudo leer el canal de avisos a muy corto plazo',
+  'acp-previo': 'hubo avisos de tormenta poco antes de que el canal se vaciara',
+  'acp-posterior': 'después de vaciarse el canal hubo avisos de tormenta, ya no recientes'
+};
+var NOMBRE_PRUEBA = { falla: 'probable falla del SMN', sin: 'parece que no hay alertas', duda: 'no se sabe', bien: 'hay alertas', 'sin-respuesta': 'el canal no respondió' };
+
+// Asunto y explicación del correo de las 6 horas. falla = error de la lectura (texto) o ''; e = estado de la prueba o null.
+function textoSmn(falla, e) {
+  var ver = 'Para confirmarlo: https://www.smn.gob.ar/alertas (si el mapa muestra algún color que no sea verde, el que falla es el canal).';
+  var v = (e && e.v) || 'duda', porque = (e && TXT_PRUEBA[e.m]) || '';
+  if (falla) return { asunto: 'el SMN no se puede leer hace más de ' + SMN_AVISO_H + ' horas', cuerpo: 'El canal de alertas no respondió bien (' + falla + ').\n' +
+    'Qué mirar: si smn.gob.ar/alertas anda desde el navegador (si tampoco anda, es del SMN) y, en el editor del script, Ejecuciones.' };
+  if (v === 'falla') return { asunto: 'el SMN parece estar fallando', cuerpo: 'El canal responde, pero sin ninguna alerta, y parece una falla del SMN: ' + porque + '.\n' + ver };
+  if (v === 'sin') return { asunto: 'el SMN no tiene alertas, parece normal', cuerpo: 'El canal responde sin ninguna alerta para todo el país y parece que de verdad no hay: ' + porque + '.\n' + ver };
+  return { asunto: 'el SMN no trae alertas hace más de ' + SMN_AVISO_H + ' horas', cuerpo: 'El canal responde, pero sin ninguna alerta para todo el país. No se sabe si es una falla o si no hay alertas' + (porque ? ': ' + porque : '') + '.\n' + ver };
+}
+
+// Correo de los avisos al celular: recién cuando fallan dos tandas seguidas (15/12/2026: el 13/12 dos avisos dieron 503 y salieron
+// bien a la hora siguiente). estado = propiedad avisoFcm: '' bien, 'espera' falló una vez, '1' ya se mandó el correo.
+function decidirFcm(fallas, enviados, estado) {
+  if (fallas) return estado === '1' ? { mandar: false, estado: '1' } : estado === 'espera' ? { mandar: true, estado: '1' } : { mandar: false, estado: 'espera' };
+  if (enviados || estado === 'espera') return { mandar: false, estado: '' };
+  return { mandar: false, estado: estado || '' };
+}
+
 // Correo a Mariano si el canal del SMN pasa SMN_AVISO_H horas sin una lectura buena (3/12/2026: hasta entonces nadie avisaba;
 // el mapa del SMN quedaba gris a las 3 horas y nada más). Lectura buena = el canal respondió y trajo alertas del país (sin error,
 // sin canal vacío). No pide nada más al SMN: usa la lectura de cada hora. buena = si esta lectura fue buena; ultima = hora de la
@@ -623,6 +718,25 @@ function decidirSmn(buena, ultima, ahora, avisado) {
   if (!ultima || isNaN(t)) return { que: '', ultima: ultima || '' };
   return { que: ahora - t > SMN_AVISO_H * 3600000 && !avisado ? 'avisar' : '', ultima: ultima };
 }
+
+// Anota la conclusión de cada lectura (ver decidirVacio). El historial guarda solo los cambios, como mucho 60.
+function probarVacio(r, ahora) {
+  var p = PropertiesService.getScriptProperties(), antes = {}, h = [];
+  try { antes = JSON.parse(p.getProperty('smnPrueba') || '{}') || {}; } catch (e) {}
+  var e = seguirPrueba(antes, r.falla ? null : r.senal, ahora, function () {
+    var x = UrlFetchApp.fetch(FEED_ACP, { muteHttpExceptions: true });
+    if (x.getResponseCode() !== 200) throw new Error('respondió ' + x.getResponseCode());
+    return ultimoAcp(x.getContentText(), ahora);
+  });
+  r.prueba = e;
+  p.setProperty('smnPrueba', JSON.stringify(e));
+  if (e.v !== antes.v || e.m !== antes.m) {
+    try { h = JSON.parse(p.getProperty('smnPruebaH') || '[]') || []; } catch (x) { h = []; }
+    h.push([ahora.toISOString().slice(0, 16) + 'Z', e.v, e.m]);
+    p.setProperty('smnPruebaH', JSON.stringify(h.slice(-60)));
+  }
+  return NOMBRE_PRUEBA[e.v] + (TXT_PRUEBA[e.m] ? ' (' + TXT_PRUEBA[e.m] + ')' : '');
+}
 function avisarSmn(r, ahora) {
   var p = PropertiesService.getScriptProperties(), avisado = p.getProperty('avisoSmn') === '1';
   var buena = !r.falla && !r.vacio && r.datos && r.datos.leidas > 0;
@@ -630,13 +744,12 @@ function avisarSmn(r, ahora) {
   if (d.ultima !== (p.getProperty('smnBueno') || '')) p.setProperty('smnBueno', d.ultima);
   var hora = d.ultima ? Utilities.formatDate(new Date(d.ultima), TZ, 'd/M HH:mm') + ' h' : 'sin dato';
   if (d.que === 'avisar') {
-    var por = r.falla ? 'el canal no respondió bien (' + (r.falla.message || r.falla) + ')' : 'el canal vino sin ninguna alerta para todo el país';
-    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Ríos y Clima del Chaco: el SMN no se lee hace más de ' + SMN_AVISO_H + ' horas',
-      'La última lectura buena del canal de alertas del SMN es del ' + hora + ' (hora argentina). En la lectura de ahora, ' + por + '.\n\n' +
-      'Qué pasa en el sitio: las alertas del SMN no están al día (el sitio muestra la hora de la última lectura, y con el canal vacío el mapa del SMN queda en gris) y no salen avisos al celular.\n' +
-      'Puede ser que de verdad no haya alertas en todo el país, pero es raro.\n\n' +
-      'Qué mirar: si smn.gob.ar/alertas anda desde el navegador (si tampoco anda, es del SMN) y, en el editor del script, Ejecuciones.\n\n' +
-      'Este correo se manda una sola vez. Cuando el SMN se vuelva a leer, llega otro.');
+    var t = textoSmn(r.falla ? String(r.falla.message || r.falla) : '', r.prueba);
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Ríos y Clima del Chaco: ' + t.asunto,
+      t.cuerpo + '\n\n' +
+      'Última lectura con alertas: ' + hora + ' (hora argentina).\n' +
+      'Qué pasa en el sitio: con el canal vacío el mapa del SMN queda en gris; si el canal no responde, quedan las últimas alertas con su hora. Los avisos al celular salen cuando el SMN vuelve a listar alertas.\n\n' +
+      'Este correo se manda una sola vez. Cuando el SMN vuelva a traer alertas, llega otro.');
     p.setProperty('avisoSmn', '1');
   }
   if (d.que === 'volvio') {
@@ -900,15 +1013,15 @@ function leerSmn(hoy, ahora) {
 // si el canal del SMN falla, quedan las alertas anteriores (con su hora de lectura) y lluvia, ríos, Yacyretá y ONI se renuevan igual.
 // leer(hoy, ahora) devuelve las alertas o da error; pedir(url) devuelve { codigo, texto }.
 function juntar(anterior, hoy, ahora, leer, pedir) {
-  var falla = null, datos;
+  var falla = null, datos, senal = null;
   anterior = anterior || {};
-  try { datos = leer(hoy, ahora); } catch (e) { falla = e; datos = anterior; delete datos.error; }
+  try { datos = leer(hoy, ahora); senal = { leidas: datos.leidas, vence: datos.vence || '' }; delete datos.vence; } catch (e) { falla = e; datos = anterior; delete datos.error; }
   var previo = anterior.datos || {}, vacio = false;
   // Canal vacío para todo el país justo después de una lectura con alertas (pasa unos minutos cuando el SMN cambia de informe, 25/11/2026):
   // se siguen usando las alertas anteriores, con su hora de lectura, hasta VACIO_H horas. vacio = hora de la lectura vacía.
   if (!falla && seguirConAnterior(datos, anterior, ahora)) { datos = anterior; delete datos.error; datos.vacio = ahora.toISOString(); vacio = true; }
   try { datos.datos = leerExtras(hoy, ahora, previo, pedir); } catch (e) { datos.datos = previo; }
-  return { datos: datos, falla: falla, vacio: vacio };
+  return { datos: datos, falla: falla, vacio: vacio, senal: senal };   // senal: para la prueba del canal vacío, no se publica
 }
 
 // true si el canal vino sin ninguna alerta en todo el país, la lectura anterior sí tenía y es de hace menos de VACIO_H horas.
@@ -932,6 +1045,7 @@ function actualizar() {
   if (robot !== antes) { r.datos.robot.estado = robot; guardar(JSON.stringify(r.datos)); }
   try { avisarLluvia(ahora, robot); } catch (e) { console.warn('Aviso de la lluvia: ' + (e.message || e)); }   // nunca frena la renovación
   try { console.log('Correo al Centro de Monitoreo: ' + avisarMonitoreo(r.datos.datos, ahora)); } catch (e) { console.warn('Correo al Centro de Monitoreo: ' + (e.message || e)); }   // nunca frena la renovación
+  try { console.log('Prueba del canal vacío: ' + probarVacio(r, ahora)); } catch (e) { console.warn('Prueba del canal vacío: ' + (e.message || e)); }   // nunca frena la renovación
   // Avisos al celular por alertas del SMN: solo con el canal recién leído (si falló, no se avisa con datos viejos).
   try { console.log('Equipos puente: ' + avisarPuentes(ahora)); } catch (e) { console.warn('Equipos puente: ' + (e.message || e)); }   // nunca frena la renovación
   try { console.log('Correo del SMN: ' + avisarSmn(r, ahora)); } catch (e) { console.warn('Correo del SMN: ' + (e.message || e)); }   // nunca frena la renovación
@@ -1062,7 +1176,7 @@ function mandarAvisos(mensajes, hoy) {
 }
 
 // Se llama en cada renovación, solo si el canal del SMN se leyó bien. Compara con lo ya avisado y manda lo nuevo.
-// Si Firebase falla, manda un correo (uno solo por caída) y reintenta en la hora siguiente.
+// Si Firebase falla, reintenta en la lectura siguiente; si vuelve a fallar, manda un correo (uno solo por caída, ver decidirFcm).
 function avisarAlertas(datos, ahora) {
   var p = PropertiesService.getScriptProperties();
   if (p.getProperty('AVISOS') === 'no') return 'apagados';
@@ -1073,14 +1187,15 @@ function avisarAlertas(datos, ahora) {
   var cods = d.mensajes.length ? mandarAvisos(d.mensajes, hoy) : [];
   var ok = cods.map(function (c) { return c === 200; }), fallas = ok.filter(function (x) { return !x; }).length;
   guardarPartes('av', JSON.stringify(aplicarMarcas(d.estado, d.mensajes, ok)));
-  if (fallas && p.getProperty('avisoFcm') !== '1') {
+  var f = decidirFcm(fallas, cods.length, p.getProperty('avisoFcm') || '');
+  if (f.mandar) {
     MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Ríos y Clima del Chaco: no salen los avisos al celular',
-      'Firebase rechazó ' + fallas + ' de ' + cods.length + ' avisos (códigos: ' + cods.join(', ') + ').\n\n' +
+      'Firebase falló en dos tandas seguidas. En esta rechazó ' + fallas + ' de ' + cods.length + ' avisos (códigos: ' + cods.join(', ') + ').\n\n' +
       'El script vuelve a intentar en cada renovación. El detalle queda en el registro de ejecuciones (Ejecuciones, en el editor del script).\n' +
       'Qué mirar: que el script siga vinculado al proyecto de Firebase 755067985516 y que tenga el permiso de Firebase (ejecutar probarAviso()).\n\n' +
       'Este correo se manda una sola vez por caída.');
-    p.setProperty('avisoFcm', '1');
-  } else if (!fallas && cods.length) p.deleteProperty('avisoFcm');
+  }
+  if (f.estado) p.setProperty('avisoFcm', f.estado); else p.deleteProperty('avisoFcm');
   return (estado ? '' : 'primera vez: ') + d.mensajes.length + ' avisos, ' + fallas + ' con falla';
 }
 
@@ -1251,6 +1366,14 @@ function diagnostico() {
     Logger.log(u + ' | código: ' + r.getResponseCode() + ' | tipo: ' + r.getHeaders()['Content-Type'] + ' | largo: ' + t.length + ' | enlaces CAP: ' + enlacesDelCanal(t).length);
     if (u === FEED) Logger.log('Inicio: ' + t.slice(0, 700));
   });
+}
+
+// Muestra en el registro la prueba del canal vacío: cómo está ahora y cada cambio, en hora argentina.
+function verPrueba() {
+  var p = PropertiesService.getScriptProperties(), hora = function (t) { return t ? Utilities.formatDate(new Date(t), TZ, 'd/M HH:mm') : 'sin dato'; };
+  var e = JSON.parse(p.getProperty('smnPrueba') || '{}'), h = JSON.parse(p.getProperty('smnPruebaH') || '[]');
+  Logger.log('Ahora: ' + (NOMBRE_PRUEBA[e.v] || 'sin lecturas') + '. Canal vacío desde: ' + hora(e.vaciado) + '. Vencía la última alerta: ' + hora(e.vence) + '. Último aviso a muy corto plazo visto: ' + hora(e.acp));
+  h.forEach(function (x) { Logger.log(hora(x[0]) + ' · ' + NOMBRE_PRUEBA[x[1]] + (TXT_PRUEBA[x[2]] ? ': ' + TXT_PRUEBA[x[2]] : '')); });
 }
 
 // Diagnóstico de la copia horaria: muestra qué fuentes responden a los servidores de Google.
