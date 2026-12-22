@@ -344,6 +344,9 @@ html.m-nino .vNino,html.m-smn .vSmn,html.m-calc .vCalc{display:revert!important}
 .miLoc[hidden]{display:none}
 .miLoc .miC{display:inline-flex;align-items:center;gap:5px;font-weight:700;font-size:.9rem}
 .miLoc .miC i{width:12px;height:12px;border-radius:50%}
+.smnLoc{display:inline-block;font-size:.8rem;font-weight:800;line-height:1.25;color:var(--ink);padding:2px 8px;border-radius:8px;border-left:4px solid var(--amarillo);background:var(--amarillo-bg)}
+.smnLoc.n4{border-left-color:var(--naranja);background:var(--naranja-bg)}
+.smnLoc.n5{border-left-color:var(--rojo);background:var(--rojo-bg)}
 .miLoc .miX{margin-left:auto;font:inherit;font-size:1rem;background:none;border:0;color:var(--muted);min-width:44px;min-height:44px;cursor:pointer}
 /* sin localidad guardada (13/11/2026): el botón para elegirla, lleno, a la derecha */
 .miLoc .miElegir{margin-left:auto;background:var(--acento);border-color:var(--acento);color:#fff}
@@ -787,8 +790,11 @@ html.m-nino .vNino,html.m-smn .vSmn,html.m-calc .vCalc{display:revert!important}
 @media (max-width:359px){.pLocNom{font-size:1rem}}
 .pLocDer{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px;text-align:right}
 .pLoc .pD{margin-top:0}
+/* el texto de la alerta del SMN y "Sin lluvia prevista" pasan a otro renglón si no entran (22/12/2026) */
+.pLocFila .pLocDer{min-width:0}.pLocFila .pLocDer .pD{white-space:normal;min-width:0;max-width:100%;text-align:left}
+.pLoc .smnLoc{font-family:var(--font)}
 .pLocNiv{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;font-weight:800;color:var(--ink)}
-.pLocNiv i{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)}
+.pLocNiv i{flex:none;width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)}
 .pHoy{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:2px 4px 0}
 .pHoy b{position:relative;font-family:var(--font-tit);font-size:1.15rem;color:var(--titulo);padding-bottom:5px}
 .pHoy b::after{content:"";position:absolute;left:0;bottom:0;width:34px;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--violeta),#8d58e8,var(--rosa))}.pHoy span{font-size:.8rem;font-weight:700;color:var(--muted)}
@@ -2381,6 +2387,12 @@ function smnDe(i){   // alertas vigentes del municipio i, una por cada nivel: [{
   return out;
 }
 const smnTxt=a=>'Alerta '+(SMN_NIV[a.niv]||['','nivel '+a.niv])[1]+' por '+(SMN_EV[a.ev]||'otro fenómeno');
+// Alerta del SMN más alta del municipio i para un día, de las que siguen vigentes (22/12/2026): la usan "Tu localidad" y "Lluvia por hora".
+// Sin informe confirmado solo cuentan las de calor o frío extremo, igual que en el mapa.
+const smnDia=(i,d,evs)=>smnDe(i).filter(a=>a.dia===d&&(!evs||evs.includes(a.ev))&&(smnOk()||SMN_TEMP.includes(a.ev))).reduce((p,q)=>!p||q.niv>p.niv?q:p,null);
+// La de hoy; desde las 20, si para hoy ya no queda ninguna, la de mañana (a esa hora el recuadro muestra la lluvia de mañana).
+const smnLoc=i=>smnDia(i,hoy)||(horaAR()>=LOC_MANANA_H?smnDia(i,masDias(hoy,1)):null);
+const smnLocTxt=a=>'<span aria-hidden="true">'+(SMN_ICO[a.ev]||'⚠️')+'</span> SMN: '+smnTxt(a).toLowerCase()+(a.dia===hoy?' hoy':' mañana');
 // Etiqueta visible del tipo de alerta: ícono, fenómeno y nivel.
 const SMN_X=['','granizo','ráfagas','granizo y ráfagas'];
 const smnChip=a=>{const f=SMN_EV[a.ev]||'otro fenómeno';return '<span class="smnChip n'+a.niv+'"><span class="ico" aria-hidden="true">'+(SMN_ICO[a.ev]||'⚠️')+'</span>'+f.charAt(0).toUpperCase()+f.slice(1)+(a.x?'<span class="con">con posible '+SMN_X[a.x&3]+(a.parcial?' en algunos horarios':'')+'</span>':'')+(a.niv?'<small>'+(SMN_NIV[a.niv]?'alerta '+SMN_NIV[a.niv][1]:'nivel '+a.niv)+'</small>':'')+'</span>'};
@@ -2483,7 +2495,7 @@ function smnInfo(i){
 function cargarSMN(){
   SRV_P.then(j=>{
     if(smnVale(j)){SMN=j;SMN_VIVO=true;MEM.guardar('smn',{emitido:j.emitido,capturado:j.capturado,fechas:j.fechas,areas:j.areas,alertas:j.alertas,leidas:j.leidas},new Date())}
-    SMN_LISTO=true;seguro(pintarSMN,['smn']);seguro(pintarHacer);seguro(pintarNino);seguro(pintarPortada);if(D.lluvia)seguro(pintarSemaforo,['smn','municipios']);
+    SMN_LISTO=true;seguro(pintarSMN,['smn']);seguro(pintarHacer);seguro(pintarNino);seguro(pintarPortada);seguro(pintarMiLoc);if(A.armado)seguro(pintarLocTxt);if(D.lluvia)seguro(pintarSemaforo,['smn','municipios']);
   });
 }
 // Tu localidad: queda guardada solo en este navegador o en la app instalada. Desde el 12/11/2026 (pedido de Mariano) tocar el mapa
@@ -2510,8 +2522,12 @@ function pintarMiLoc(){
     el.onclick=e=>{if(e.target.closest('[data-micambia]'))abrirLoc(Math.max(0,GEO.mun.findIndex(m=>m[0]==='Resistencia')),true)};
     el.hidden=false;return}
   let c='';try{c=colorDe(i).c||''}catch(e){}if(c==='gris')c='';
+  // Con alerta del SMN para hoy se la nombra, elija lo que elija el mapa (22/12/2026): el color del Monitoreo no dice nada de las tormentas.
+  let al=null;try{al=smnLoc(i)}catch(e){}
+  const nino=modoEf()==='nino',rep=al&&!nino&&(SMN_NIV[al.niv]||[])[0]===c;
   el.innerHTML='<span>📍 Tu localidad: <b>'+esc(GEO.mun[i][0])+'</b></span>'
-    +(c?'<span class="miC"><i style="background:var(--'+cMapa(c)+')"></i>'+ETQ[c]+'</span>':'')
+    +(c&&!rep?'<span class="miC"><i style="background:var(--'+cMapa(c)+')"></i>'+(al&&nino?'Monitoreo: '+ETQ[c].toLowerCase():ETQ[c])+'</span>':'')
+    +(al?'<span class="smnLoc n'+al.niv+'">'+smnLocTxt(al)+'</span>':'')
     +'<button class="btn" type="button" data-miver>Ver en el mapa</button>'
     +(ven?'<button class="btn" type="button" data-micambia>Cambiar</button>':'')
     +(avPuede()&&ven?'<button class="btn" type="button" data-miav>🔔 '+(avEstado()?'Avisos':'Avisarme')+'</button>':'')
@@ -2912,7 +2928,7 @@ function pLoc(){
   const g=miLocGuardada(),i=g>=0?g:GEO.mun.findIndex(m=>m[0]==='Resistencia');if(i<0)return '';
   // A lo ancho y primero (13/11/2026, pedido de Mariano: que se vea más): nombre grande, nivel de alerta en palabras y la lluvia de hoy.
   if(g<0)return '<button type="button" class="pT pLoc pElegir" data-ploc="'+i+'" data-pelegir>'+pIco('loc')+'<span class="pLocTx"><span class="pN">Tu localidad</span><b class="pLocNom">¿Dónde vivís?</b></span><span class="pLocDer"><span class="pD">Elegir</span></span></button>';
-  let k={},dato=pEspera();
+  let k={},dato=pEspera(),al=null,mmLoc='';
   try{k=colorDe(i);let src,r;
     if((k.tipo==='seg'||k.tipo==='gran')&&D.lluvia&&D.lluvia.datos&&M.R[k.j]&&M.R[k.j].c!=='gris'){src=D.lluvia.datos;r=k.j}
     else if(k.tipo==='est'&&M.dMun){src=M.dMun;r=i}
@@ -2920,8 +2936,13 @@ function pLoc(){
     const a0=src&&src.dias?src.dias.indexOf(hoy):-1,mm=src&&src.mm&&src.mm[r];
     const man=a0>=0&&horaAR()>=LOC_MANANA_H&&mm&&mm[a0+1]!=null,a=man?a0+1:a0;
     if(a>=0&&mm&&mm[a]!=null){const v=Math.round(Number(mm[a])),cd=src.cod&&src.cod[r]&&src.cod[r][a]!=null?Number(src.cod[r][a]):null;
-      dato=(man?'Mañana: ':'')+'<span aria-hidden="true">'+icoDia(v,cd)[0]+'</span> '+(v>=1?nf(v)+'\u00a0mm':'Sin lluvia')+(man?'':'<span class="pSr"> hoy</span>')}}catch(e){}
-  const niv=k.c&&k.c!=='gris'?'<span class="pLocNiv"><i style="background:var(--'+cMapa(k.c)+')"></i>'+(PLOC_NIV[k.c]||ETQ[k.c])+'</span>':'';
+      dato=(man?'Mañana: ':'')+'<span aria-hidden="true">'+icoDia(v,cd)[0]+'</span> '+(v>=1?nf(v)+'\u00a0mm':'Sin lluvia prevista')+(man?'':'<span class="pSr"> hoy</span>');mmLoc=v>=1?dato:''}}catch(e){}
+  // Con alerta del SMN para hoy (22/12/2026, pedido de Mariano): va en lugar de "Sin lluvia prevista", con cualquiera de los dos botones.
+  // Ese día el recuadro decía "Sin alerta · Sin lluvia" con una alerta por tormentas vigente: el nivel era el del Monitoreo, y ahora lo aclara.
+  try{al=smnLoc(i)}catch(e){}
+  const nino=k.modo==='nino',rep=al&&!nino&&(SMN_NIV[al.niv]||[])[0]===k.c,nt=PLOC_NIV[k.c]||ETQ[k.c];
+  if(al)dato='<span class="smnLoc n'+al.niv+'">'+smnLocTxt(al)+'</span>'+(mmLoc?'</span><span class="pD">'+mmLoc:'');
+  const niv=k.c&&k.c!=='gris'&&!rep?'<span class="pLocNiv"><i style="background:var(--'+cMapa(k.c)+')"></i>'+(al&&nino?'Monitoreo: '+nt.toLowerCase():nt)+'</span>':'';
   // Dos botones (13/11/2026, pedido de Mariano): el recuadro grande lleva a la tarjeta de tu localidad; "Cambiar", al lado, abre la lista.
   // Con avisos (30/11/2026, Mariano: que se vea pero que no sume alto): "Cambiar" y "🔔 Avisarme" van uno arriba del otro, al costado (pAvBtn).
   const av=pAvBtn(i);
@@ -3453,6 +3474,24 @@ function horaTxt(k,dia0){
   const t=horaDe(k),d=diaAR(t);
   return (d!==dia0?(['Hoy','Mañana','Ayer'].includes(etqDia(d))?etqDia(d).toLowerCase():'el '+fDia(d))+' ':'')+'a las '+hNum(k)+' h';
 }
+// Si el pronóstico no da lluvia pero el SMN tiene alerta por tormentas o lluvias para hoy o mañana (22/12/2026, pedido de Mariano), la frase lo dice.
+// Una localidad: el nivel y los horarios. Todo el Chaco (-1): en cuántos municipios.
+const SMN_AGUA=[41,37];
+function ojoSmn(i){
+  for(const d of [hoy,masDias(hoy,1)]){
+    const cu=d===hoy?'hoy':'mañana';
+    if(i>=0){const a=smnDia(i,d,SMN_AGUA);if(a)return ' Ojo: el SMN tiene '+smnTxt(a).toLowerCase()+' para '+cu+(a.fr.length?' '+frTxt(a.fr):'')+'.';continue}
+    const as=GEO.mun.map((m,j)=>smnDia(j,d,SMN_AGUA)).filter(Boolean);
+    if(as.length)return ' Ojo: el SMN tiene '+smnTxt(as.reduce((p,q)=>q.niv>p.niv?q:p)).toLowerCase()+' para '+cu+' en '+as.length+(as.length===1?' municipio':' municipios')+'.';
+  }
+  return '';
+}
+function pintarLocTxt(){
+  const g=A.g,el=$('aLocTxt');if(!g||!el)return {pico:-1};
+  const r=A.loc<0?{txt:resumenChaco(g,kAhora()),pico:-1}:resumenLoc(g,A.loc,kAhora());
+  let ojo='';if(r.txt.includes('no se espera lluvia'))try{ojo=ojoSmn(A.loc)}catch(e){}
+  el.textContent=r.txt+ojo;return r;
+}
 function elegirLoc(i,mover){
   const g=A.g;if(!g)return;
   A.loc=A.loc===i&&mover?-1:i;
@@ -3462,8 +3501,7 @@ function elegirLoc(i,mover){
   const mk=$('aMarca'),lm=A.loc>=0&&!document.querySelector('#anim [data-loc="'+A.loc+'"]')&&lugA(A.loc);
   if(mk)mk.innerHTML=lm?'<circle class="aSel" cx="'+PX(lm.lon)+'" cy="'+PY(lm.lat)+'" r="10"/><circle cx="'+PX(lm.lon)+'" cy="'+PY(lm.lat)+'" r="4.5" fill="var(--ink)" stroke="var(--card)" stroke-width="2"/><text x="'+(PX(lm.lon)+8)+'" y="'+(PY(lm.lat)+5)+'" class="aCiudad">'+esc(lm.n)+'</text>':'';
   seguro(pintarTira);
-  if(A.loc<0){$('aLocTxt').textContent=resumenChaco(g,kAhora());return}
-  const r=resumenLoc(g,A.loc,kAhora());$('aLocTxt').textContent=r.txt;
+  const r=pintarLocTxt();if(A.loc<0)return;
   if(mover&&r.pico>=0){parar();mostrar(r.pico)}
 }
 function parar(){if(A.play){clearInterval(A.play);A.play=0}$('aPlay').textContent='▶';$('aPlay').setAttribute('aria-pressed','false');$('aPlay').setAttribute('aria-label','Reproducir')}

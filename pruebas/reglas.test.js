@@ -2626,6 +2626,39 @@ prueba('Yacyretá: el último valor en una frase (sin gráfico) y cómo pesa en 
       assert.ok(!el.hidden && el.innerHTML.startsWith('<b>Sin conexión con el sitio.</b> Estás viendo la copia guardada en este teléfono (del 17/11') && /11:40 h\)\. Cada dato dice de qué hora es\./.test(el.innerHTML) && el.innerHTML.includes('id="copiaOtra">Probar de nuevo'));
       assert.ok(codigo.includes("if(EMB||location.protocol!=='https:'"), 'nunca dentro del portal');
     });
+    prueba('alerta del SMN sin lluvia prevista: tu localidad y "Lluvia por hora" la nombran', () => {
+      const r = JSON.parse(S(`(()=>{const antes=[hoy,SMN,MODO,horaAR,D.oficial,M.dMun,LISTO,localStorage.getItem,A.g,A.loc],r={};
+        try{
+          hoy='2026-12-22';LISTO=true;MODO='nino';let h=10;horaAR=()=>h;
+          const F=GEO.mun.findIndex(m=>m[0]==='Makallé'),T=GEO.mun.findIndex(m=>m[0]==='Taco Pozo');let loc='Makallé';localStorage.getItem=k=>k==='anc-mi-localidad'?loc:null;
+          D.oficial={datos:{mun:{'Makallé':0},t:new Date().toISOString()},vivo:true,t:new Date()};
+          const n=GEO.mun.length;M.dMun={dias:['2026-12-22','2026-12-23'],mm:GEO.mun.map(()=>[0,0]),cod:GEO.mun.map(()=>[3,3])};
+          SMN={emitido:'2026-12-22T09:00:00Z',capturado:new Date().toISOString(),fechas:['2026-12-22','2026-12-23'],areas:GEO.mun.map((m,i)=>i),alertas:{},leidas:9};
+          SMN.alertas[F]=[['2026-12-22',41,0,3,0,0,1]];
+          r.loc=smnLoc(F)&&smnLocTxt(smnLoc(F));r.otra=smnLoc(T);
+          r.ojo=ojoSmn(F);r.ojoT=ojoSmn(T);r.todo=ojoSmn(-1);
+          r.nino=pLoc();MODO='smn';r.smn=pLoc();MODO='nino';
+          h=12;r.paso=smnLoc(F);r.sin=pLoc();r.ojoPaso=ojoSmn(F);h=10;
+          SMN.leidas=0;r.vacio=smnLoc(F);SMN.alertas[F]=[['2026-12-22',101,3,3,3,3,0]];r.calor=smnLoc(F)&&smnLoc(F).ev;r.ojoCalor=ojoSmn(F);SMN.leidas=9;r.ojoCalor2=ojoSmn(F);
+          SMN.alertas[F]=[['2026-12-23',41,4,0,0,0,0]];r.man10=smnLoc(F);h=20;r.man20=smnLoc(F)&&smnLocTxt(smnLoc(F));r.ojoMan=ojoSmn(F);
+        }finally{[hoy,SMN,MODO,horaAR,D.oficial,M.dMun,LISTO,localStorage.getItem,A.g,A.loc]=antes}
+        return JSON.stringify(r)})()`));
+      const txt = h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      assert.ok(r.loc.endsWith('SMN: alerta amarilla por tormentas hoy'), r.loc);
+      assert.strictEqual(r.otra, null, 'sin alerta en ese municipio, nada');
+      assert.strictEqual(r.ojo, ' Ojo: el SMN tiene alerta amarilla por tormentas para hoy a la mañana.');
+      assert.strictEqual(r.ojoT, '');
+      assert.strictEqual(r.todo, ' Ojo: el SMN tiene alerta amarilla por tormentas para hoy en 1 municipio.');
+      assert.ok(txt(r.nino).includes('Monitoreo: sin alerta') && txt(r.nino).includes('SMN: alerta amarilla por tormentas hoy') && !r.nino.includes('Sin lluvia'), txt(r.nino));
+      assert.ok(txt(r.smn).includes('SMN: alerta amarilla por tormentas hoy') && !r.smn.includes('pLocNiv'), 'con el botón del SMN no se repite el nivel');
+      assert.strictEqual(r.paso, null, 'pasado el horario de la alerta, ya no se nombra');
+      assert.ok(txt(r.sin).includes('Sin alerta') && r.sin.includes('Sin lluvia prevista') && !r.sin.includes('Monitoreo:'), 'sin alerta, como siempre, pero "prevista"');
+      assert.strictEqual(r.ojoPaso, '');
+      assert.strictEqual(r.vacio, null, 'canal vacío: no se afirma nada'); assert.strictEqual(r.calor, 101, 'el calor extremo sale igual, como en el mapa');
+      assert.strictEqual(r.ojoCalor + r.ojoCalor2, '', 'el calor no es lluvia');
+      assert.strictEqual(r.man10, null); assert.ok(r.man20.endsWith('por tormentas mañana'), r.man20); assert.ok(r.man20.includes('alerta naranja'));
+      assert.strictEqual(r.ojoMan, ' Ojo: el SMN tiene alerta naranja por tormentas para mañana de madrugada.');
+    });
   }
   console.log('\n' + ok + ' pruebas bien.');
 })();

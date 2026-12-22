@@ -2,6 +2,13 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
+## Sin publicar (alerta del SMN cuando el pronóstico no da lluvia)
+
+- **Tu localidad nombra la alerta del SMN de hoy** (22/12, pedido de Mariano: tiempo feo y la app no marcaba lluvia). Ese día había alerta amarilla por tormentas en 20 municipios y el pronóstico daba 0 mm: con el botón del Monitoreo, el recuadro del celular decía "Sin alerta · Sin lluvia" en 8 de ellos. Ahora dice "SMN: alerta amarilla por tormentas hoy" en lugar de la lluvia (si se prevé 1 mm o más, van los dos), con cualquiera de los dos botones, y el nivel aclara "Monitoreo: …". Lo mismo en el renglón de la computadora y la tablet. Desde las 20, si para hoy ya no queda ninguna, la de mañana. Pasado el horario de la alerta, no se nombra (`smnDia`, `smnLoc`, `smnLocTxt`).
+- **Lluvia por hora**: si la frase dice "no se espera lluvia" y el SMN tiene alerta por tormentas o lluvias para hoy o mañana, agrega "Ojo: el SMN tiene alerta amarilla por tormentas para hoy a la mañana." Con "Todo el Chaco", en cuántos municipios (`ojoSmn`, `pintarLocTxt`).
+- **"Sin lluvia" pasa a "Sin lluvia prevista"** en Tu localidad: es un pronóstico, no lo que pasa afuera.
+- Sin cambios en el mapa, los avisos al celular ni el script. Huella nueva del código (CSP): `sha256-KGLAjkAKu7NMdMaxXXMbGdvvQK7QdFruF0ifuAlqH8w=`. 117 pruebas.
+
 ## Para pegar en Google (prueba del canal vacío y correos, solo el script, `[skip netlify]`)
 
 - **Prueba: ¿no hay alertas o falla el canal del SMN?** (15/12, pedido de Mariano: ese día no había alertas en todo el país y llegó el correo de las 6 horas como si fuera una falla). Con el canal vacío, el script anota una conclusión con dos indicios: si hay avisos a muy corto plazo por tormentas (otro canal público, que siguió andando durante la caída del 4 al 11/12) y si las últimas alertas desaparecieron antes de vencer. No cambia el mapa, las alertas ni los avisos al celular. Historial con `verPrueba()`. Un pedido más al SMN por lectura, solo con el canal vacío. Detalle en el README ("Prueba del canal vacío").
