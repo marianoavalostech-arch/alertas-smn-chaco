@@ -2,7 +2,7 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
-## Sin publicar (alerta del SMN cuando el pronóstico no da lluvia)
+## Publicado el 22/12 (alerta del SMN cuando el pronóstico no da lluvia, `bde4215`)
 
 - **Tu localidad nombra la alerta del SMN de hoy** (22/12, pedido de Mariano: tiempo feo y la app no marcaba lluvia). Ese día había alerta amarilla por tormentas en 20 municipios y el pronóstico daba 0 mm: con el botón del Monitoreo, el recuadro del celular decía "Sin alerta · Sin lluvia" en 8 de ellos. Ahora dice "SMN: alerta amarilla por tormentas hoy" en lugar de la lluvia (si se prevé 1 mm o más, van los dos), con cualquiera de los dos botones, y el nivel aclara "Monitoreo: …". Lo mismo en el renglón de la computadora y la tablet. Desde las 20, si para hoy ya no queda ninguna, la de mañana. Pasado el horario de la alerta, no se nombra (`smnDia`, `smnLoc`, `smnLocTxt`).
 - **Lluvia por hora**: si la frase dice "no se espera lluvia" y el SMN tiene alerta por tormentas o lluvias para hoy o mañana, agrega "Ojo: el SMN tiene alerta amarilla por tormentas para hoy a la mañana." Con "Todo el Chaco", en cuántos municipios (`ojoSmn`, `pintarLocTxt`).
