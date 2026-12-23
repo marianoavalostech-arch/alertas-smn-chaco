@@ -1130,6 +1130,89 @@ prueba('script: alertas por calor del SMN (temperaturas extremas, carpeta oladec
   assert.deepStrictEqual(JSON.parse(JSON.stringify(gs.armarConAjuste([x, x, x], '2026-12-01', new Date('2026-12-01T22:00:00Z'), 3).ajuste)), { alineadas: 0, corridas: 0, horas: 3 });
 });
 
+prueba('script: enlaces del SMN con otro servidor (22/12/2026: las de calor venían de forms.smn.gob.ar)', () => {
+  // Así venía el canal general el 22/12 a las 7:05, con 22 alertas por calor que el script no tomaba.
+  const e = h => Array.from(gs.enlacesDelCanal('<item><link>http://' + h + '/feeds/CAP/oladecalor/87155_cap_es.xml</link></item>')), bien = ['https://ssl.smn.gob.ar/feeds/CAP/oladecalor/87155_cap_es.xml'];
+  for (const h of ['forms.smn.gob.ar', 'www3.smn.gob.ar', 'ssl.smn.gob.ar', 'smn.gob.ar']) assert.deepStrictEqual(e(h), bien, h);
+  for (const h of ['otro.sitio', 'smn.gob.ar.otro.sitio', 'otrosmn.gob.ar']) assert.deepStrictEqual(e(h), [], h);
+  // Lo que no se reconoce se cuenta: una carpeta nueva no puede pasar sin dejar rastro. El propio canal y los de muy corto plazo no cuentan.
+  const L = u => '<item><link>' + u + '</link><guid>' + u + '</guid></item>', B = 'https://ssl.smn.gob.ar/feeds/CAP/';
+  const rss = x => '<?xml version="1.0"?><rss version="2.0"><channel><title>CAP</title><link>' + B + 'oladecalor/rss_ola_calor_nuevo.xml</link>' + x + '</channel></rss>';
+  assert.strictEqual(gs.enlacesRaros(rss(L(B + 'xml_generados/1.xml') + L('http://forms.smn.gob.ar/feeds/CAP/oladecalor/7_cap_es.xml') + L(B + 'avisocortoplazo/9_cap_es.xml'))), 0);
+  assert.strictEqual(gs.enlacesRaros(rss(L(B + 'oladefrio/7_cap_es.xml') + L(B + 'oladefrio/8_cap_es.xml'))), 2);
+  // Estado de cada canal: cuántas alertas lista o por qué no sirvió.
+  const c = rs => JSON.parse(JSON.stringify(gs.estadoCanales(rs))), ok = x => ({ codigo: 200, texto: rss(x) });
+  assert.deepStrictEqual(c([ok(L(B + 'xml_generados/1.xml')), ok(L(B + 'xml_generados/1.xml')), ok('')]), { general: 1, alertas: 1, calor: 0 });
+  assert.deepStrictEqual(c([{ codigo: 200, texto: '<html>CAP</html>' }, { codigo: 503, texto: '' }, ok(L(B + 'oladefrio/7.xml'))]), { general: 'no es un listado', alertas: 'error 503', calor: 0, raros: 1 });
+  assert.strictEqual(gs.textoCanales({ general: 281, alertas: 281, calor: 21 }), 'general 281, alertas 281, calor 21');
+  // Incompleta: algún archivo sin leer, o sin el canal de alertas o el de calor. El general puede faltar.
+  assert.strictEqual(gs.lecturaIncompleta({ general: 'no es un listado', alertas: 0, calor: 0 }, 0), false);
+  assert.strictEqual(gs.lecturaIncompleta({ general: 5, alertas: 5, calor: 'error 503' }, 0), true);
+  assert.strictEqual(gs.lecturaIncompleta({ general: 5, alertas: 5, calor: 1 }, 1), true);
+});
+
+prueba('script: lo que falla en una lectura del SMN se vuelve a pedir una sola vez (22/12/2026)', () => {
+  const B = 'https://ssl.smn.gob.ar/feeds/CAP/', J = x => JSON.parse(JSON.stringify(x)), R = gs.MUNICIPIOS.indexOf('Resistencia'), ahora = new Date('2026-12-22T23:51:00Z');
+  const cap = '<cap:alert><cap:sent>2026-12-22T21:13:00-03:00</cap:sent><cap:status>Actual</cap:status><cap:event>TEMPERATURAS EXTREMAS CALOR - ALERTA AMARILLA</cap:event><cap:severity>Moderate</cap:severity>' +
+    '<cap:expires>2026-12-23T21:13:00-03:00</cap:expires><cap:polygon>-27,-59.5 -28,-59.5 -28,-58.5 -27,-58.5 -27,-59.5</cap:polygon></cap:alert>', otra = cap.replace(/-27,/g, '-37,').replace(/-28,/g, '-38,').replace(/CALOR[^<]*/, '').replace('TEMPERATURAS EXTREMAS ', 'Tormentas');
+  const rss = l => '<rss version="2.0"><channel><title>CAP</title>' + l.map(u => '<item><link>' + u + '</link></item>').join('') + '</channel></rss>';
+  const tor = Array.from({ length: 50 }, (x, i) => B + 'xml_generados/' + i + '.xml'), cal = B + 'oladecalor/87155_cap_es.xml', w = console.warn;
+  // resp(url, vez) → { codigo, texto }; devuelve la lectura, cuántas veces se pidió cada dirección y las pausas.
+  const leer = resp => {
+    const veces = {}; let pausas = 0; console.warn = () => {};
+    const pedir = urls => urls.map(u => { veces[u] = (veces[u] || 0) + 1; return resp(u, veces[u]) || { codigo: 200, texto: /rss_ola/.test(u) ? rss([cal]) : /rss_alerta|AR\.php/.test(u) ? rss(tor) : u === cal ? cap : otra }; });
+    try { return { d: J(gs.leerSmn('2026-12-22', ahora, pedir, () => { pausas++; })), veces, pausas }; } catch (e) { return { e, veces, pausas }; } finally { console.warn = w; }
+  };
+  const fila = [['2026-12-22', 101, 0, 0, 0, 3, 0], ['2026-12-23', 101, 3, 3, 3, 3, 0]];
+  let r = leer(() => null);
+  assert.deepStrictEqual([r.d.alertas[R], r.d.fallas, r.d.incompleta, r.pausas, r.d.canales], [fila, 0, false, 0, { general: 50, alertas: 50, calor: 1 }], 'sin fallas no se pide nada de más');
+  assert.ok(Object.values(r.veces).every(n => n === 1));
+  r = leer((u, n) => n === 1 && (u === cal || u === tor[3]) ? { codigo: 503, texto: '' } : null);
+  assert.deepStrictEqual([r.d.alertas[R], r.d.fallas, r.d.incompleta, r.pausas], [fila, 0, false, 1], 'el reintento la recupera');
+  assert.deepStrictEqual(Object.keys(r.veces).filter(u => r.veces[u] > 1).sort(), [cal, tor[3]].sort(), 'solo se repiten los que fallaron');
+  r = leer(u => u === cal ? { codigo: 200, texto: cap.slice(0, 200) } : null);
+  assert.deepStrictEqual([r.d.alertas[R], r.d.fallas, r.d.incompleta, r.veces[cal]], [[], 1, true, 2], 'un archivo cortado cuenta como falla, y no se insiste más de una vez');
+  // Más de la cuarta parte: la lectura no se usa y no se repite el pedido (no saturar al SMN).
+  r = leer(u => /xml_generados/.test(u) && +/(\d+)\.xml/.exec(u)[1] < 20 ? { codigo: 503, texto: '' } : null);
+  assert.ok(/No se pudieron leer 20 de 51/.test(r.e.message) && r.pausas === 0); assert.deepStrictEqual(J(r.e.canales), { general: 50, alertas: 50, calor: 1 });
+  // El canal de calor no responde: se pide otra vez solo ese; si sigue sin responder, la lectura queda incompleta.
+  r = leer((u, n) => /rss_ola/.test(u) && n === 1 ? { codigo: 500, texto: '' } : null);
+  assert.deepStrictEqual([r.d.alertas[R], r.d.incompleta, r.veces[gs.FEED], r.veces[gs.FEEDS_EXTRA[1]]], [fila, false, 1, 2]);
+  r = leer(u => /rss_ola/.test(u) ? { codigo: 500, texto: '' } : null);
+  assert.deepStrictEqual([r.d.alertas[R], r.d.incompleta, r.d.fallas, r.d.canales.calor], [[], true, 0, 'error 500']);
+});
+
+prueba('script: una lectura con fallas no borra las alertas vigentes, hasta 3 horas (22/12/2026)', () => {
+  const J = x => JSON.parse(JSON.stringify(x)), pedir = () => ({ codigo: 500, texto: '' }), fechas = ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'], canales = { general: 300, alertas: 300, calor: 21 };
+  const calor = [['2026-12-22', 101, 0, 0, 0, 3, 0], ['2026-12-23', 101, 3, 3, 3, 3, 0]], hora = h => new Date('2026-12-22T' + h + ':51:00Z');
+  const lect = (t, al, mas) => () => Object.assign({ capturado: t.toISOString(), fechas, leidas: 579, calor: 21, fallas: 0, canales, incompleta: false, alertas: J(al) }, mas), mala = { fallas: 42, incompleta: true };
+  // Como fue: 19:51 bien, 20:51 con 42 fallas y sin la de calor, 21:51 bien. La copia de las 19:51 es de antes del cambio (sin "completa").
+  const previa = { capturado: hora(22).toISOString(), fallas: 0, leidas: 281, alertas: { 0: calor.concat([['2026-12-22', 41, 0, 3, 3, 0, 1]]), 1: [] }, datos: {} };
+  const a = gs.juntar(J(previa), '2026-12-22', hora(23), lect(hora(23), { 0: [], 1: [] }, mala), pedir);
+  assert.deepStrictEqual(J(a.datos.alertas), { 0: calor, 1: [] }, 'sigue la de calor; la de tormentas de la mañana y la tarde ya terminó');
+  assert.deepStrictEqual([a.datos.conserva, a.datos.completa, a.datos.capturado, 'incompleta' in a.datos], [1, hora(22).toISOString(), hora(23).toISOString(), false]);
+  assert.deepStrictEqual(J(a.frescas), { 0: [], 1: [] }, 'al celular solo se avisa lo recién leído');
+  const b = gs.juntar(J(a.datos), '2026-12-22', new Date('2026-12-23T00:51:00Z'), lect(new Date('2026-12-23T00:51:00Z'), { 0: calor, 1: [] }), pedir);
+  assert.deepStrictEqual(J(b.datos.alertas), { 0: calor, 1: [] }); assert.ok(!('conserva' in b.datos) && b.datos.completa === b.datos.capturado, 'la lectura completa manda');
+  // Una lectura completa sin la alerta la saca enseguida.
+  assert.deepStrictEqual(J(gs.juntar(J(previa), '2026-12-22', hora(23), lect(hora(23), { 0: [], 1: [] }), pedir).datos.alertas), { 0: [], 1: [] });
+  // Se cuentan 3 horas desde la última completa, aunque en el medio haya otras con fallas.
+  let d = J(previa); const quedan = [];
+  for (const t of ['2026-12-22T23:51:00Z', '2026-12-23T00:51:00Z', '2026-12-23T01:51:00Z', '2026-12-23T02:51:00Z']) { d = J(gs.juntar(d, '2026-12-22', new Date(t), lect(new Date(t), { 0: [], 1: [] }, mala), pedir).datos); quedan.push(d.alertas[0].length); }
+  assert.deepStrictEqual(quedan, [2, 2, 0, 0]);
+  // Franja por franja queda el nivel más alto; lo nuevo no se pierde y los días que pasaron no vuelven.
+  const u = J(gs.sumarVigentes({ 0: [['2026-12-23', 101, 3, 3, 3, 0, 0]], 1: [['2026-12-24', 41, 0, 3, 0, 0, 1]] }, { 0: [['2026-12-21', 101, 5, 5, 5, 5, 0], ['2026-12-23', 101, 0, 4, 4, 0, 0]], 1: [] }, fechas, hora(23)));
+  assert.deepStrictEqual(u, { alertas: { 0: [['2026-12-23', 101, 3, 4, 4, 0, 0]], 1: [['2026-12-24', 41, 0, 3, 0, 0, 1]] }, municipios: 1 });
+  // Si el canal viene vacío o falla la lectura, queda anotado qué trajo cada canal en esa lectura.
+  const v = gs.juntar(J(previa), '2026-12-22', hora(23), lect(hora(23), { 0: [], 1: [] }, { leidas: 0, canales: { general: 0, alertas: 0, calor: 'error 503' }, incompleta: true }), pedir);
+  assert.deepStrictEqual([v.vacio, v.datos.canales.calor, v.datos.alertas[0].length], [true, 'error 503', 3]);
+  const f = gs.juntar(J(previa), '2026-12-22', hora(23), () => { throw Object.assign(new Error('x'), { canales: { general: 'error 500' } }); }, pedir);
+  assert.deepStrictEqual([!!f.falla, J(f.datos.canales), f.frescas], [true, { general: 'error 500' }, null]);
+  // El sitio acepta la copia con los datos nuevos.
+  const s = Object.assign(J(a.datos), { emitido: a.datos.capturado, areas: Array.from({ length: 70 }, (x, i) => i) });
+  assert.strictEqual(S('smnVale(' + JSON.stringify(s) + ')'), true);
+});
+
 prueba('sitio y script: lo que está escrito dos veces coincide', () => {
   // Lectura del río
   const crudo = [{ timestart: '2026-10-06T03:00:00.000Z', valor: 4.5 }, { timestart: '2026-10-05T15:00:00.000Z', valor: 4.4 },
@@ -1572,7 +1655,7 @@ prueba('avisos al celular: la dirección para anotarse revisa todo y tiene tope 
   const man = JSON.parse(fs.readFileSync(path.join(raiz, 'apps-script', 'appsscript.json'), 'utf8'));
   for (const s of ['script.external_request', 'script.send_mail', 'script.scriptapp', 'userinfo.email', 'firebase.messaging']) assert.ok(man.oauthScopes.includes('https://www.googleapis.com/auth/' + s), s);
   const gsTxt = fs.readFileSync(path.join(raiz, 'apps-script', 'alertas-smn-apps-script.gs'), 'utf8');
-  assert.ok(gsTxt.includes("if (!r.falla && !r.vacio) { try { console.log('Avisos al celular: ' + avisarAlertas(r.datos, ahora)); } catch (e)"), 'aislado: nunca frena la renovación ni avisa con datos viejos');
+  assert.ok(gsTxt.includes("if (!r.falla && !r.vacio) { try { console.log('Avisos al celular: ' + avisarAlertas({ alertas: r.frescas }, ahora)); } catch (e)"), 'aislado: nunca frena la renovación ni avisa con datos viejos ni con las alertas conservadas');
 });
 
 (async () => {

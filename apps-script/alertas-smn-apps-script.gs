@@ -37,13 +37,15 @@ var FEED = 'https://ssl.smn.gob.ar/CAP/AR.php';
 // el general por si el SMN deja de usar uno; las alertas repetidas se piden una sola vez. Los de muy corto plazo no se muestran ni avisan:
 // su canal (FEED_ACP) se mira solo como control cuando no hay ninguna alerta en el país (ver decidirVacio).
 var FEEDS_EXTRA = ['https://ssl.smn.gob.ar/feeds/CAP/rss_alertaCAP_nuevo_2026.xml', 'https://ssl.smn.gob.ar/feeds/CAP/oladecalor/rss_ola_calor_nuevo.xml'];
+var CANALES = ['general', 'alertas', 'calor'];   // nombre de cada canal, en el orden en que se leen (ver estadoCanales)
 var FEED_ACP = 'https://ssl.smn.gob.ar/feeds/CAP/avisocortoplazo/rss_acpCAP.xml';
 var AJUSTE_H = 3;                   // corrección horaria del canal mientras venga corrido (ver leerCap y controlAjuste)
 var DIAS = 4;                       // hoy y los tres días siguientes
 var TZ = 'America/Argentina/Buenos_Aires';
 var REPO = 'marianoavalostech-arch/alertas-smn-chaco';   // repositorio del sitio, donde vive el robot de la lluvia
 var HORAS_AVISO = 24;               // horas sin lluvia nueva para mandar el correo de aviso
-var VACIO_H = 3;                    // horas que se siguen usando las alertas anteriores si el canal del SMN viene vacío para todo el país (ver seguirConAnterior)
+var VACIO_H = 3;                    // horas que se siguen usando las alertas anteriores si el canal del SMN viene vacío para todo el país (ver seguirConAnterior) o la lectura quedó incompleta (ver conservar)
+var FALLAS_SEG = 5;                 // segundos de espera antes de volver a pedir, una sola vez, lo que falló en una lectura (22/12/2026)
 var REINTENTO_MIN = 10;             // minutos para volver a leer el canal cuando vino vacío
 var PUENTE_H = 3;                   // horas que vale una lectura del nivel por municipio que llega por el puente (ver recibirOficial)
 var HORAS_MONITOREO = 12;           // horas sin una lectura buena de una fuente del Centro de Monitoreo para avisarle a su equipo técnico
@@ -236,10 +238,12 @@ function armar(caps, hoy, ahora) {
   };
 }
 
-// Enlaces de las alertas del canal. Desde el 2/12/2026 también las de temperaturas extremas (carpeta oladecalor, en www3): se piden
+// Enlaces de las alertas del canal. Desde el 2/12/2026 también las de temperaturas extremas (carpeta oladecalor): se piden
 // por ssl.smn.gob.ar, que sirve los mismos archivos y es el servidor que ya se lee. Los avisos a muy corto plazo no se usan.
+// 22/12/2026: vale cualquier servidor del SMN (algo.smn.gob.ar). El de las de calor cambia: www3 el 2/12, forms.smn.gob.ar
+// en la emisión del 21/12, www3 otra vez el 22/12 a la tarde. Como solo se aceptaban ssl y www3, la alerta por calor de todo el Chaco no se mostró.
 function enlacesDelCanal(texto) {
-  var vistos = {}, out = [], re = /https?:\/\/(?:ssl|www3)\.smn\.gob\.ar\/feeds\/CAP\/((?:xml_generados|oladecalor)\/[^"'<>\s)\]]+\.xml)/g, m;
+  var vistos = {}, out = [], re = /https?:\/\/(?:[\w-]+\.)*smn\.gob\.ar\/feeds\/CAP\/((?:xml_generados|oladecalor)\/[^"'<>\s)\]]+\.xml)/g, m;
   while ((m = re.exec(texto))) {
     if (/\/rss_[^\/]*$/.test(m[1])) continue;   // el propio canal (rss_…xml), no una alerta
     var u = 'https://ssl.smn.gob.ar/feeds/CAP/' + m[1];
@@ -248,10 +252,70 @@ function enlacesDelCanal(texto) {
   return out;
 }
 
+// Enlaces del canal a archivos .xml que el script no reconoce como alerta (carpeta o servidor nuevos), sin contar el enlace al propio canal
+// ni los avisos a muy corto plazo. Tiene que dar 0: si no, el SMN cambió algo y puede haber alertas que no se están leyendo.
+function enlacesRaros(texto) {
+  var vistos = {}, n = 0, re = /https?:\/\/[^"'<>\s)\]]+\.xml/g, m;
+  while ((m = re.exec(texto || ''))) {
+    if (vistos[m[0]] || /\/rss_[^\/]*$/.test(m[0]) || /avisocortoplazo/.test(m[0]) || enlacesDelCanal(m[0]).length) continue;
+    vistos[m[0]] = 1; n++;
+  }
+  return n;
+}
+
+function esListado(r) { return !!r && r.codigo === 200 && /<rss|<feed/.test(r.texto || '') && (r.texto || '').indexOf('CAP') >= 0; }
+
+// Qué trajo cada canal en esta lectura (22/12/2026): la cantidad de alertas que lista, o por qué no sirvió ('error 503', 'no es un listado').
+// raros (solo si hay) = enlaces que no se reconocen. Se publica en "canales" y queda en el registro: antes, un canal caído no dejaba rastro.
+function estadoCanales(rs) {
+  var o = {}, raros = 0;
+  CANALES.forEach(function (n, i) {
+    var r = rs[i] || {};
+    if (!esListado(r)) { o[n] = r.codigo === 200 ? 'no es un listado' : r.codigo ? 'error ' + r.codigo : 'sin respuesta'; return; }
+    o[n] = enlacesDelCanal(r.texto).length; raros += enlacesRaros(r.texto);
+  });
+  if (raros) o.raros = raros;
+  return o;
+}
+
+// true si a la lectura le pudo faltar una alerta: algún archivo no se pudo leer, o no respondió el canal de alertas o el de calor.
+// El general no cuenta: a veces es una página en lugar de un listado (11/12/2026) y los otros dos lo cubren.
+function lecturaIncompleta(canales, fallas) {
+  return fallas > 0 || typeof canales.alertas !== 'number' || typeof canales.calor !== 'number';
+}
+
+// Un archivo de alerta sirve si llegó entero (con el cierre </alert>); uno a medio escribir cuenta como falla.
+function capEntero(texto) { return /<\/(?:\w+:)?alert>/.test(texto || ''); }
+
+// Baja los archivos de las alertas de a 40. Los que fallan se piden una segunda vez, solo esos, salvo que sean más de la cuarta parte
+// (ahí la lectura no se usa: ver leerSmn). pedir(urls) devuelve [{ codigo, texto }] en el mismo orden; esperar() hace la pausa.
+// Devuelve { xmls, malos: [{ url, codigo }] (los que siguen fallando), otraVez: cuántos se volvieron a pedir }.
+function bajarAlertas(urls, pedir, esperar) {
+  var xmls = [];
+  function bajar(lista, segunda) {
+    var malos = [];
+    for (var i = 0; i < lista.length; i += 40) {
+      var parte = lista.slice(i, i + 40), rs = [];
+      try { rs = pedir(parte); } catch (e) { if (!segunda) throw e; }   // en la segunda vuelta, un error deja la falla anotada y sigue
+      parte.forEach(function (u, k) {
+        var x = rs[k] || {};
+        if (x.codigo === 200 && capEntero(x.texto)) xmls.push(x.texto); else malos.push({ url: u, codigo: x.codigo || 0 });
+      });
+    }
+    return malos;
+  }
+  var malos = bajar(urls, false), otraVez = 0;
+  if (malos.length && malos.length <= urls.length / 4) {
+    otraVez = malos.length; esperar();
+    malos = bajar(malos.map(function (x) { return x.url; }), true);
+  }
+  return { xmls: xmls, malos: malos, otraVez: otraVez };
+}
+
 // Junta el texto de los canales del SMN ([{ codigo, texto }], el general primero). Alcanza con que responda bien uno;
 // si no responde ninguno, da el error del general, como antes de leer varios.
 function juntarCanales(rs) {
-  var ok = rs.filter(function (r) { return r && r.codigo === 200 && /<rss|<feed/.test(r.texto || '') && (r.texto || '').indexOf('CAP') >= 0; });
+  var ok = rs.filter(esListado);
   if (!ok.length) {
     var g = rs[0] || {};
     if (g.codigo !== 200) throw new Error('El canal del SMN respondió ' + g.codigo);
@@ -992,19 +1056,34 @@ function horasPrevias() {
   try { return JSON.parse(leerGuardado() || '{}').ajuste.horas; } catch (e) { return null; }
 }
 
-// Lee el canal del SMN y arma las alertas. Da error si el canal no responde bien.
-function leerSmn(hoy, ahora) {
-  var rs = UrlFetchApp.fetchAll([FEED].concat(FEEDS_EXTRA).map(function (u) { return { url: u, muteHttpExceptions: true }; }));
-  var texto = juntarCanales(rs.map(function (x) { return { codigo: x.getResponseCode(), texto: x.getContentText() }; }));
-  var urls = enlacesDelCanal(texto), xmls = [], fallas = 0;
-  for (var i = 0; i < urls.length; i += 40) {
-    var tanda = UrlFetchApp.fetchAll(urls.slice(i, i + 40).map(function (u) { return { url: u, muteHttpExceptions: true }; }));
-    tanda.forEach(function (x) { if (x.getResponseCode() === 200) xmls.push(x.getContentText()); else fallas++; });
+// Pide varias direcciones juntas: [{ codigo, texto }] en el mismo orden.
+function pedirVarias(urls) {
+  return UrlFetchApp.fetchAll(urls.map(function (u) { return { url: u, muteHttpExceptions: true }; }))
+    .map(function (x) { return { codigo: x.getResponseCode(), texto: x.getContentText() }; });
+}
+
+// Lee los canales del SMN y arma las alertas. Da error si no responden bien. Lo que falla se vuelve a pedir una sola vez, solo eso (22/12/2026).
+// pedir y esperar se cambian solo en las pruebas. incompleta = pudo faltar una alerta (la usa conservar, no se publica).
+function leerSmn(hoy, ahora, pedir, esperar) {
+  pedir = pedir || pedirVarias;
+  esperar = esperar || function () { Utilities.sleep(FALLAS_SEG * 1000); };
+  var dirs = [FEED].concat(FEEDS_EXTRA), rs = pedir(dirs), mal = [];
+  rs.forEach(function (x, i) { if (x.codigo !== 200) mal.push(i); });
+  if (mal.length) {
+    esperar();
+    try { pedir(mal.map(function (i) { return dirs[i]; })).forEach(function (x, k) { if (x.codigo === 200) rs[mal[k]] = x; }); } catch (e) {}   // queda la falla de la primera vez
   }
-  // Si falló más de la cuarta parte, no se pisa el dato anterior: podría faltar justo una alerta del Chaco.
-  if (urls.length && fallas > urls.length / 4) throw new Error('No se pudieron leer ' + fallas + ' de ' + urls.length + ' alertas.');
-  var datos = armarConAjuste(xmls, hoy, ahora, horasPrevias());
+  var canales = estadoCanales(rs);
+  try {
+    var urls = enlacesDelCanal(juntarCanales(rs)), b = bajarAlertas(urls, pedir, esperar), fallas = b.malos.length;
+    if (b.otraVez) console.warn('Alertas del SMN que fallaron: ' + b.otraVez + ' de ' + urls.length + '. Al volver a pedirlas quedaron sin leer ' + fallas + '.' +
+      b.malos.slice(0, 10).map(function (x) { return ' ' + x.url.split('/').pop() + ' (' + x.codigo + ')'; }).join(','));
+    // Si falló más de la cuarta parte, no se pisa el dato anterior: podría faltar justo una alerta del Chaco.
+    if (urls.length && fallas > urls.length / 4) throw new Error('No se pudieron leer ' + fallas + ' de ' + urls.length + ' alertas.');
+    var datos = armarConAjuste(b.xmls, hoy, ahora, horasPrevias());
+  } catch (e) { e.canales = canales; throw e; }
   var c = contarLeidas(urls); datos.leidas = c.leidas; datos.calor = c.calor; datos.fallas = fallas;
+  datos.canales = canales; datos.incompleta = lecturaIncompleta(canales, fallas);
   if (datos.ajuste.horas !== AJUSTE_H) console.warn('El canal del SMN ya no viene corrido: las horas se usan sin corregir.');
   return datos;
 }
@@ -1013,16 +1092,57 @@ function leerSmn(hoy, ahora) {
 // si el canal del SMN falla, quedan las alertas anteriores (con su hora de lectura) y lluvia, ríos, Yacyretá y ONI se renuevan igual.
 // leer(hoy, ahora) devuelve las alertas o da error; pedir(url) devuelve { codigo, texto }.
 function juntar(anterior, hoy, ahora, leer, pedir) {
-  var falla = null, datos, senal = null;
+  var falla = null, datos, senal = null, canales, frescas = null;
   anterior = anterior || {};
-  try { datos = leer(hoy, ahora); senal = { leidas: datos.leidas, vence: datos.vence || '' }; delete datos.vence; } catch (e) { falla = e; datos = anterior; delete datos.error; }
+  try { datos = leer(hoy, ahora); canales = datos.canales; senal = { leidas: datos.leidas, vence: datos.vence || '' }; delete datos.vence; } catch (e) { falla = e; canales = e.canales; datos = anterior; delete datos.error; }
   var previo = anterior.datos || {}, vacio = false;
   // Canal vacío para todo el país justo después de una lectura con alertas (pasa unos minutos cuando el SMN cambia de informe, 25/11/2026):
   // se siguen usando las alertas anteriores, con su hora de lectura, hasta VACIO_H horas. vacio = hora de la lectura vacía.
   if (!falla && seguirConAnterior(datos, anterior, ahora)) { datos = anterior; delete datos.error; datos.vacio = ahora.toISOString(); vacio = true; }
+  if (!falla && !vacio) frescas = conservar(datos, anterior, ahora);
+  if (canales) datos.canales = canales; else delete datos.canales;   // siempre lo de esta lectura, aunque queden las alertas anteriores
   try { datos.datos = leerExtras(hoy, ahora, previo, pedir); } catch (e) { datos.datos = previo; }
-  return { datos: datos, falla: falla, vacio: vacio, senal: senal };   // senal: para la prueba del canal vacío, no se publica
+  // senal: para la prueba del canal vacío, no se publica. frescas: las alertas recién leídas, sin las conservadas (las únicas que se avisan al celular).
+  return { datos: datos, falla: falla, vacio: vacio, senal: senal, frescas: frescas };
 }
+
+// Lectura incompleta (22/12/2026: a las 20:51 fallaron 42 de 600 archivos y la alerta por calor de todo el Chaco desapareció una hora): a lo
+// recién leído se le suman las alertas anteriores que siguen vigentes, hasta VACIO_H horas desde la última lectura completa. Una lectura
+// completa manda siempre. Cambia datos: completa = hora de la última lectura completa; conserva = municipios con alertas conservadas (solo si hay).
+// Devuelve las alertas recién leídas, sin sumar nada.
+function conservar(datos, anterior, ahora) {
+  var frescas = datos.alertas, incompleta = datos.incompleta;
+  delete datos.incompleta;
+  if (!incompleta) { datos.completa = datos.capturado; return frescas; }
+  datos.completa = anterior.completa || (anterior.fallas ? '' : anterior.capturado) || '';
+  var t = new Date(datos.completa).getTime();
+  if (isNaN(t) || ahora.getTime() - t >= VACIO_H * 36e5) return frescas;
+  var r = sumarVigentes(frescas, anterior.alertas, datos.fechas, ahora);
+  datos.alertas = r.alertas; if (r.municipios) datos.conserva = r.municipios;
+  return frescas;
+}
+
+// Suma a las alertas nuevas las previas que no terminaron: por día y fenómeno queda, en cada franja, el nivel más alto de las dos.
+// Las franjas de 6 horas de hoy que ya pasaron no se suman. fechas[0] = hoy. Devuelve { alertas, municipios: cuántos cambiaron }.
+function sumarVigentes(nuevas, previas, fechas, ahora) {
+  var hora = (ahora.getUTCHours() + 21) % 24, out = {}, n = 0;   // hora argentina
+  Object.keys(nuevas).forEach(function (m) {
+    var filas = nuevas[m].map(function (f) { return f.slice(); }), cambio = false;
+    ((previas && previas[m]) || []).forEach(function (p) {
+      if (fechas.indexOf(p[0]) < 0) return;
+      var niv = [0, 1, 2, 3].map(function (k) { return p[0] === fechas[0] && (k + 1) * 6 <= hora ? 0 : p[2 + k] || 0; });
+      if (!Math.max.apply(null, niv)) return;
+      var f = filas.filter(function (q) { return q[0] === p[0] && q[1] === p[1]; })[0];
+      if (!f) { filas.push([p[0], p[1]].concat(niv, [p[6] || 0])); cambio = true; return; }
+      niv.forEach(function (v, k) { if (v > (f[2 + k] || 0)) { f[2 + k] = v; f[6] = (f[6] || 0) | (p[6] || 0); cambio = true; } });
+    });
+    out[m] = filas; if (cambio) n++;
+  });
+  return { alertas: out, municipios: n };
+}
+
+// Renglón para el registro: "general 281, alertas 281, calor 21".
+function textoCanales(c) { return c ? Object.keys(c).map(function (k) { return k + ' ' + c[k]; }).join(', ') : 'sin dato'; }
 
 // true si el canal vino sin ninguna alerta en todo el país, la lectura anterior sí tenía y es de hace menos de VACIO_H horas.
 function seguirConAnterior(nuevo, anterior, ahora) {
@@ -1046,11 +1166,14 @@ function actualizar() {
   try { avisarLluvia(ahora, robot); } catch (e) { console.warn('Aviso de la lluvia: ' + (e.message || e)); }   // nunca frena la renovación
   try { console.log('Correo al Centro de Monitoreo: ' + avisarMonitoreo(r.datos.datos, ahora)); } catch (e) { console.warn('Correo al Centro de Monitoreo: ' + (e.message || e)); }   // nunca frena la renovación
   try { console.log('Prueba del canal vacío: ' + probarVacio(r, ahora)); } catch (e) { console.warn('Prueba del canal vacío: ' + (e.message || e)); }   // nunca frena la renovación
-  // Avisos al celular por alertas del SMN: solo con el canal recién leído (si falló, no se avisa con datos viejos).
+  console.log('Canales del SMN: ' + textoCanales(r.datos.canales));
+  if (r.datos.canales && r.datos.canales.raros) console.warn('El SMN lista ' + r.datos.canales.raros + ' enlaces que el script no reconoce: puede haber alertas sin leer (ver enlacesDelCanal).');
+  if (!r.falla && !r.vacio && r.datos.conserva) console.warn('Lectura incompleta: ' + r.datos.conserva + ' municipios siguen con alertas de la lectura anterior (última completa: ' + r.datos.completa + ').');
+  // Avisos al celular por alertas del SMN: solo con lo recién leído (si falló, no se avisa con datos viejos; las conservadas tampoco se avisan).
   try { console.log('Equipos puente: ' + avisarPuentes(ahora)); } catch (e) { console.warn('Equipos puente: ' + (e.message || e)); }   // nunca frena la renovación
   try { console.log('Correo del SMN: ' + avisarSmn(r, ahora)); } catch (e) { console.warn('Correo del SMN: ' + (e.message || e)); }   // nunca frena la renovación
   if (r.vacio) { try { console.warn('El canal del SMN vino vacío: quedan las alertas anteriores. ' + programarReintento()); } catch (e) { console.warn('Reintento: ' + (e.message || e)); } }
-  if (!r.falla && !r.vacio) { try { console.log('Avisos al celular: ' + avisarAlertas(r.datos, ahora)); } catch (e) { console.warn('Avisos al celular: ' + (e.message || e)); } }   // nunca frena la renovación
+  if (!r.falla && !r.vacio) { try { console.log('Avisos al celular: ' + avisarAlertas({ alertas: r.frescas }, ahora)); } catch (e) { console.warn('Avisos al celular: ' + (e.message || e)); } }   // nunca frena la renovación
   if (r.falla) throw r.falla;   // el fallo del canal queda en el registro de ejecuciones de Google
   return r.datos;
 }

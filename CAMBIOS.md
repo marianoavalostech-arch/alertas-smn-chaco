@@ -2,6 +2,13 @@
 
 Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 
+## Para pegar en Google (alertas por calor que no se veían, solo el script, `[skip netlify]`)
+
+- **Alertas por calor con otra dirección** (22/12, revisión pedida por Mariano). El SMN tenía alerta amarilla por calor en todo el Chaco desde el 20/12, pero el sitio la mostró recién el 22/12 a las 18:51. El canal las traía con enlaces a `forms.smn.gob.ar` (copia del 22/12, 7:05: 22 alertas, entre ellas Resistencia y Sáenz Peña) y el script solo aceptaba `ssl` y `www3`. Ahora vale cualquier servidor del SMN (`enlacesDelCanal`).
+- **Una lectura con fallas ya no borra alertas vigentes** (22/12). A las 20:51 fallaron 42 de 600 archivos y el mapa del SMN quedó en verde una hora. Lo que falla se vuelve a pedir una sola vez, solo eso; si sigue fallando, quedan las alertas anteriores que no terminaron, hasta 3 horas desde la última lectura completa, sin avisos al celular por ellas (`bajarAlertas`, `conservar`, `sumarVigentes`).
+- **Queda anotado qué trajo cada canal del SMN** (22/12): cantidad de alertas o motivo de la falla, y los enlaces que el script no reconoce (`estadoCanales`, `enlacesRaros`; `canales` en la copia y en el registro de ejecuciones).
+- Sin cambios en la página. 120 pruebas. **Hay que pegar el script** (no cambia `doGet` ni `doPost`: no hace falta versión nueva de la implementación web).
+
 ## Publicado el 22/12 (alerta del SMN cuando el pronóstico no da lluvia, `bde4215`)
 
 - **Tu localidad nombra la alerta del SMN de hoy** (22/12, pedido de Mariano: tiempo feo y la app no marcaba lluvia). Ese día había alerta amarilla por tormentas en 20 municipios y el pronóstico daba 0 mm: con el botón del Monitoreo, el recuadro del celular decía "Sin alerta · Sin lluvia" en 8 de ellos. Ahora dice "SMN: alerta amarilla por tormentas hoy" en lugar de la lluvia (si se prevé 1 mm o más, van los dos), con cualquiera de los dos botones, y el nivel aclara "Monitoreo: …". Lo mismo en el renglón de la computadora y la tablet. Desde las 20, si para hoy ya no queda ninguna, la de mañana. Pasado el horario de la alerta, no se nombra (`smnDia`, `smnLoc`, `smnLocTxt`).
@@ -9,7 +16,7 @@ Lo más nuevo va arriba. Cada renglón es una subida a `main`.
 - **"Sin lluvia" pasa a "Sin lluvia prevista"** en Tu localidad: es un pronóstico, no lo que pasa afuera.
 - Sin cambios en el mapa, los avisos al celular ni el script. Huella nueva del código (CSP): `sha256-KGLAjkAKu7NMdMaxXXMbGdvvQK7QdFruF0ifuAlqH8w=`. 117 pruebas.
 
-## Para pegar en Google (prueba del canal vacío y correos, solo el script, `[skip netlify]`)
+## Pegado en Google el 15/12 (prueba del canal vacío y correos, solo el script, `00deff3`)
 
 - **Prueba: ¿no hay alertas o falla el canal del SMN?** (15/12, pedido de Mariano: ese día no había alertas en todo el país y llegó el correo de las 6 horas como si fuera una falla). Con el canal vacío, el script anota una conclusión con dos indicios: si hay avisos a muy corto plazo por tormentas (otro canal público, que siguió andando durante la caída del 4 al 11/12) y si las últimas alertas desaparecieron antes de vencer. No cambia el mapa, las alertas ni los avisos al celular. Historial con `verPrueba()`. Un pedido más al SMN por lectura, solo con el canal vacío. Detalle en el README ("Prueba del canal vacío").
 - **Correo de las 6 horas del SMN**: el asunto dice qué parece pasar: no se puede leer, parece estar fallando, no tiene alertas, o no se sabe. Mismo plazo y una sola vez.
